@@ -1,17 +1,13 @@
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-pythonpath = ["."]
-markers = ["live: needs a running server and real provider keys (set ATHENA_LIVE_URL)"]
-
-[tool.ruff]
+# Not in a pyproject.toml: when one exists, Vercel installs packages from it
+# and ignores requirements.txt, so the API would start without any.
 line-length = 110
 target-version = "py312"
 
-[tool.ruff.lint]
+[lint]
 select = ["E", "F", "I", "UP", "S", "ASYNC"]
 ignore = ["E501"]
 
-[tool.ruff.lint.per-file-ignores]
+[lint.per-file-ignores]
 "tests/*" = ["S101", "S105", "S106", "S311"]
 "models/schemas.py" = ["S105"]  # token_type="bearer" is not a secret
 "services/speech.py" = ["S105", "S310"]  # fixed https:// addresses
