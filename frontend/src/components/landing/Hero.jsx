@@ -219,7 +219,7 @@ export default function Hero({ ctaLoggedIn }) {
             <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-quiet mr-2">Athena</span>
             is a multi-domain oracle. Drop in your PDFs across
             <em className="italic"> ten specialized domains</em> (including finance, health, technology, geopolitics, and law), and ask anything — she routes,
-            retrieves, and cites her sources <strong className="text-primary font-medium">in under 300 ms</strong>.
+            retrieves, and cites her sources.
           </p>
 
           <div className="mt-9 flex items-center gap-5 flex-wrap">
@@ -253,7 +253,7 @@ export default function Hero({ ctaLoggedIn }) {
           </div>
 
           {/* Vital stats — small editorial row */}
-          <dl className="mt-12 grid grid-cols-3 gap-x-3 max-w-md border-t border-border pt-5">
+          <dl className="mt-12 grid grid-cols-2 gap-x-3 max-w-md border-t border-border pt-5">
             <div>
               <dt className="marker">retrieval</dt>
               <dd className="font-display italic text-primary text-xl tracking-tight tabular mt-1">
@@ -263,10 +263,6 @@ export default function Hero({ ctaLoggedIn }) {
             <div>
               <dt className="marker">embedding</dt>
               <dd className="font-display italic text-primary text-xl tracking-tight tabular mt-1">3072 dim</dd>
-            </div>
-            <div>
-              <dt className="marker">latency</dt>
-              <dd className="font-display italic text-primary text-xl tracking-tight tabular mt-1">≈ 294 ms</dd>
             </div>
           </dl>
 

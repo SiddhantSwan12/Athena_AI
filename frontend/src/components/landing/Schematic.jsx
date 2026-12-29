@@ -38,7 +38,7 @@ const STEPS = [
     label: "Answer",
     title: "Ground",
     body: "Claude composes a cited answer using only retrieved passages.",
-    sub: "claude-sonnet-4-6",
+    sub: "claude-sonnet-5-6",
     arrow: false,
   },
 ];
