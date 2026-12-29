@@ -2,10 +2,12 @@ import asyncio
 import json
 import logging
 import uuid
-from datetime import datetime, timezone
+from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
+from pymongo.errors import PyMongoError
 
 from db import conversations_col
 from models.schemas import (
@@ -16,7 +18,7 @@ from models.schemas import (
     WebSourceItem,
     YouTubeChatRequest,
 )
-from services.auth_service import get_current_user
+from services.auth_service import expiry
 from services.classifier import classify_vertical
 from services.fact_check import summarize_video_credibility, verify_claims
 from services.generator import (
@@ -40,14 +42,11 @@ from services.investigation import (
     format_investigation_context,
     investigate_claims,
 )
-from services.request_limits import (
-    InvestigationRateLimitError,
-    enforce_investigation_rate,
-)
+from services.rate_limit import hit, per_user
 from services.retriever import retrieve_chunks
 from services.speech import SpeechTranscriptionError, transcribe_audio
-from services.web_search import web_search
 from services.vision import VisionAnalysisError, analyze_image
+from services.web_search import web_search
 from services.youtube import (
     YouTubeAnalysisError,
     analyze_youtube_video,
@@ -60,15 +59,18 @@ logger = logging.getLogger(__name__)
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 MAX_AUDIO_BYTES = 4 * 1024 * 1024
 _HISTORY_LIMIT = 20  # last N messages (~10 turns) sent to Claude
+_STORED_MESSAGES = 200  # keeps a conversation well below MongoDB's 16 MB document limit
 _VISUAL_CONTEXT_HISTORY_LIMIT = 3000
 _AUDIO_CONTEXT_HISTORY_LIMIT = 6000
 
 
-def _enforce_investigation_limit(user_id: str) -> None:
-    try:
-        enforce_investigation_rate(user_id)
-    except InvestigationRateLimitError as exc:
-        raise HTTPException(status_code=429, detail=str(exc)) from exc
+# Every message costs money at several providers; an investigation costs far more.
+_chat_user = per_user("chat", limit=40, guest_limit=15)
+
+
+async def _enforce_investigation_limit(user: dict) -> None:
+    limit = 3 if user.get("guest") else 10
+    await hit("investigation", user["id"], limit=limit, window_seconds=600)
 
 
 async def _load_history(conversation_id: str | None, user_id: str) -> list[dict]:
@@ -211,6 +213,31 @@ def _sse(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data)}\n\n"
 
 
+def _stream(events: AsyncIterator[str]) -> StreamingResponse:
+    """Stream events, and report a failure as one.
+
+    The 200 has already been sent by then, so an exception would only cut the
+    connection and leave the browser guessing.
+    """
+
+    async def guarded():
+        try:
+            async for event in events:
+                yield event
+        except Exception as exc:
+            logger.exception("Answer stream failed")
+            detail = (
+                "The database is unavailable right now. Please try again shortly."
+                if isinstance(exc, PyMongoError)
+                else "Athena couldn't finish this answer. Please try again."
+            )
+            yield _sse("error", {"detail": detail})
+
+    return StreamingResponse(
+        guarded(), media_type="text/event-stream", headers={"X-Accel-Buffering": "no"}
+    )
+
+
 async def _save_conversation(
     *,
     current_user: dict,
@@ -224,8 +251,7 @@ async def _save_conversation(
     attachment: dict | None = None,
     assistant_metadata: dict | None = None,
 ) -> str:
-    now_iso = datetime.now(timezone.utc).isoformat()
-    convo_id = conversation_id or str(uuid.uuid4())
+    now_iso = datetime.now(UTC).isoformat()
 
     user_msg = {
         "id": str(uuid.uuid4()),
@@ -250,28 +276,37 @@ async def _save_conversation(
         assistant_msg.update(assistant_metadata)
 
     if conversation_id:
-        await conversations_col.update_one(
-            {"id": convo_id, "user_id": current_user["id"]},
+        updated = await conversations_col.update_one(
+            {"id": conversation_id, "user_id": current_user["id"]},
             {
-                "$push": {"messages": {"$each": [user_msg, assistant_msg]}},
+                "$push": {
+                    "messages": {
+                        "$each": [user_msg, assistant_msg],
+                        "$slice": -_STORED_MESSAGES,
+                    }
+                },
                 "$set": {"updated_at": now_iso, "vertical": active},
             },
-            upsert=False,
         )
-    else:
-        title = query[:60] + ("…" if len(query) > 60 else "")
-        await conversations_col.insert_one(
-            {
-                "id": convo_id,
-                "user_id": current_user["id"],
-                "title": title,
-                "vertical": active,
-                "messages": [user_msg, assistant_msg],
-                "created_at": now_iso,
-                "updated_at": now_iso,
-            }
-        )
+        if updated.matched_count:
+            return conversation_id
 
+    # New conversation, or the id was deleted or belongs to somebody else. Save the
+    # exchange under a fresh id rather than losing it or reusing an id we don't own.
+    convo_id = str(uuid.uuid4())
+    title = query[:60] + ("…" if len(query) > 60 else "")
+    await conversations_col.insert_one(
+        {
+            "id": convo_id,
+            "user_id": current_user["id"],
+            "title": title,
+            "vertical": active,
+            "messages": [user_msg, assistant_msg],
+            "created_at": now_iso,
+            "updated_at": now_iso,
+            **expiry(current_user),
+        }
+    )
     return convo_id
 
 
@@ -298,7 +333,7 @@ async def _image_events(
     classified = await classify_vertical(evidence_query)
     active = vertical or classified
     chunks, web_results = await asyncio.gather(
-        retrieve_chunks(evidence_query, active),
+        retrieve_chunks(evidence_query, user_id=current_user["id"]),
         web_search(search_query, active, max_results=5),
     )
     metadata = extract_image_metadata(image_bytes, image_type)
@@ -346,7 +381,9 @@ async def _image_events(
             "progress",
             {"stage": "claims", "label": "Checking image claims"},
         )
-        claim_checks = await investigate_claims(visual_context, active)
+        claim_checks = await investigate_claims(
+            visual_context, active, user_id=current_user["id"]
+        )
 
     sources = format_rag_sources(chunks)
     web_sources = format_web_sources(corroborating_web_results)
@@ -449,7 +486,7 @@ async def _audio_events(
     classified = await classify_vertical(evidence_query)
     active = vertical or classified
     chunks, web_results = await asyncio.gather(
-        retrieve_chunks(evidence_query, active),
+        retrieve_chunks(evidence_query, user_id=current_user["id"]),
         web_search(query, active)
         if query != "Analyze this audio recording."
         else asyncio.sleep(0, result=[]),
@@ -466,7 +503,7 @@ async def _audio_events(
             "progress",
             {"stage": "claims", "label": "Checking spoken claims"},
         )
-        claim_checks = await investigate_claims(transcript, active)
+        claim_checks = await investigate_claims(transcript, active, user_id=current_user["id"])
         investigation = build_investigation(
             input_type="audio",
             query=query,
@@ -610,11 +647,11 @@ async def _youtube_events(
         "Summarize this YouTube video.",
     }
     chunks, web_results, fact_checks = await asyncio.gather(
-        retrieve_chunks(evidence_query, active),
+        retrieve_chunks(evidence_query, user_id=current_user["id"]),
         web_search(query, active)
         if query not in generic_queries
         else asyncio.sleep(0, result=[]),
-        verify_claims(analysis.get("claims", []), active),
+        verify_claims(analysis.get("claims", []), active, user_id=current_user["id"]),
     )
     video_context = _format_video_context(analysis, fact_checks)
     credibility = summarize_video_credibility(
@@ -716,24 +753,24 @@ async def _youtube_events(
 
 
 @router.post("", response_model=ChatResponse)
-async def chat(req: ChatRequest, current_user: dict = Depends(get_current_user)):
+async def chat(req: ChatRequest, current_user: dict = Depends(_chat_user)):
     if not req.query.strip():
         raise HTTPException(status_code=400, detail="Query cannot be empty")
 
     should_investigate, route_reason = detect_investigation_intent(req.query)
     if should_investigate:
-        _enforce_investigation_limit(current_user["id"])
+        await _enforce_investigation_limit(current_user)
     history = await _load_history(req.conversation_id, current_user["id"])
     classified = await classify_vertical(req.query)
     active = req.vertical or classified
 
     # Run RAG retrieval + live web search in parallel — no added latency.
     chunks, web_results = await asyncio.gather(
-        retrieve_chunks(req.query, active),
+        retrieve_chunks(req.query, user_id=current_user["id"]),
         web_search(req.query, active),
     )
     claim_checks = (
-        await investigate_claims(req.query, active)
+        await investigate_claims(req.query, active, user_id=current_user["id"])
         if should_investigate
         else []
     )
@@ -792,18 +829,19 @@ async def chat(req: ChatRequest, current_user: dict = Depends(get_current_user))
 
 
 @router.post("/stream")
-async def chat_stream(req: ChatRequest, current_user: dict = Depends(get_current_user)):
+async def chat_stream(req: ChatRequest, current_user: dict = Depends(_chat_user)):
     if not req.query.strip():
         raise HTTPException(status_code=400, detail="Query cannot be empty")
     if detect_investigation_intent(req.query)[0]:
-        _enforce_investigation_limit(current_user["id"])
+        await _enforce_investigation_limit(current_user)
 
     async def events():
+        yield _sse("progress", {"stage": "searching", "label": "Searching your library"})
         history = await _load_history(req.conversation_id, current_user["id"])
         classified = await classify_vertical(req.query)
         active = req.vertical or classified
         chunks, web_results = await asyncio.gather(
-            retrieve_chunks(req.query, active),
+            retrieve_chunks(req.query, user_id=current_user["id"]),
             web_search(req.query, active),
         )
 
@@ -816,7 +854,7 @@ async def chat_stream(req: ChatRequest, current_user: dict = Depends(get_current
                 "progress",
                 {"stage": "claims", "label": "Checking factual claims"},
             )
-            claim_checks = await investigate_claims(req.query, active)
+            claim_checks = await investigate_claims(req.query, active, user_id=current_user["id"])
             investigation = build_investigation(
                 input_type="text",
                 query=req.query,
@@ -836,6 +874,7 @@ async def chat_stream(req: ChatRequest, current_user: dict = Depends(get_current
                 "investigation": investigation,
             },
         )
+        yield _sse("progress", {"stage": "writing", "label": "Writing the answer"})
 
         answer_parts: list[str] = []
         async for text in stream_answer_text(
@@ -880,7 +919,7 @@ async def chat_stream(req: ChatRequest, current_user: dict = Depends(get_current
             },
         )
 
-    return StreamingResponse(events(), media_type="text/event-stream")
+    return _stream(events())
 
 
 @router.post("/stream-image")
@@ -889,9 +928,9 @@ async def chat_stream_image(
     vertical: Vertical | None = Form(None),
     conversation_id: str | None = Form(None),
     image: UploadFile = File(...),
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(_chat_user),
 ):
-    _enforce_investigation_limit(current_user["id"])
+    await _enforce_investigation_limit(current_user)
     clean_query = query.strip() or "Analyze this image."
     if len(clean_query) > 4000:
         raise HTTPException(status_code=400, detail="Query is too long")
@@ -925,7 +964,7 @@ async def chat_stream_image(
 
     history = await _load_history(conversation_id, current_user["id"])
 
-    return StreamingResponse(
+    return _stream(
         _image_events(
             query=clean_query,
             visual_context=visual_context,
@@ -936,8 +975,7 @@ async def chat_stream_image(
             conversation_id=conversation_id,
             current_user=current_user,
             history=history,
-        ),
-        media_type="text/event-stream",
+        )
     )
 
 
@@ -947,11 +985,11 @@ async def chat_stream_audio(
     vertical: Vertical | None = Form(None),
     conversation_id: str | None = Form(None),
     audio: UploadFile = File(...),
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(_chat_user),
 ):
     clean_query = query.strip() or "Analyze this audio recording."
     if detect_investigation_intent(clean_query)[0]:
-        _enforce_investigation_limit(current_user["id"])
+        await _enforce_investigation_limit(current_user)
     if len(clean_query) > 4000:
         raise HTTPException(status_code=400, detail="Query is too long")
 
@@ -988,7 +1026,7 @@ async def chat_stream_audio(
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
     history = await _load_history(conversation_id, current_user["id"])
-    return StreamingResponse(
+    return _stream(
         _audio_events(
             query=clean_query,
             transcript=transcription["text"],
@@ -1000,17 +1038,16 @@ async def chat_stream_audio(
             conversation_id=conversation_id,
             current_user=current_user,
             history=history,
-        ),
-        media_type="text/event-stream",
+        )
     )
 
 
 @router.post("/stream-youtube")
 async def chat_stream_youtube(
     req: YouTubeChatRequest,
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(_chat_user),
 ):
-    _enforce_investigation_limit(current_user["id"])
+    await _enforce_investigation_limit(current_user)
     clean_query = req.query.strip() or "Analyze this YouTube video."
     try:
         youtube = parse_youtube_url(req.youtube_url)
@@ -1023,7 +1060,7 @@ async def chat_stream_youtube(
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
     history = await _load_history(req.conversation_id, current_user["id"])
-    return StreamingResponse(
+    return _stream(
         _youtube_events(
             query=clean_query,
             youtube=youtube,
@@ -1032,6 +1069,5 @@ async def chat_stream_youtube(
             conversation_id=req.conversation_id,
             current_user=current_user,
             history=history,
-        ),
-        media_type="text/event-stream",
+        )
     )

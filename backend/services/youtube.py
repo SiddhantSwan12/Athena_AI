@@ -8,12 +8,12 @@ from urllib.parse import parse_qs, urlparse
 
 from google import genai
 
-from config import settings
+from config import model_list, settings
 
 logger = logging.getLogger(__name__)
 
-_client = genai.Client(api_key=settings.GEMINI_API_KEY)
-_MODEL_CANDIDATES = ["gemini-3.5-flash", "gemini-2.5-flash"]
+_client = genai.Client(api_key=settings.GEMINI_API_KEY or "not-configured")
+_MODEL_CANDIDATES = model_list(settings.GEMINI_VISION_MODELS)
 _VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
 
 

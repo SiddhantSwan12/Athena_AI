@@ -9,6 +9,7 @@ import {
   ZoomOut,
 } from "lucide-react";
 import { toast } from "sonner";
+import { useTheme } from "../../lib/ThemeContext";
 
 let _mermaid = null;
 let _diagId = 0;
@@ -17,6 +18,9 @@ function cleanDiagramCode(code) {
   return code
     .trim()
     .replace(/^```mermaid\s*/i, "")
+    // Mermaid keeps some HTML inside labels even in strict mode. An <img> there could
+    // send data out by itself, so drop active tags before parsing.
+    .replace(/<\/?(?:img|image|script|iframe|svg|style|link|object|embed|video|audio|form|input|a)\b[^>]*>?/gi, "")
     .replace(/```\s*$/, "")
     .trim();
 }
@@ -90,11 +94,13 @@ async function getMermaid() {
     _mermaid = mod.default;
     _mermaid.initialize({
       startOnLoad: false,
-      securityLevel: "loose",
+      // Diagrams are written by a model that reads web pages and uploads, so they
+      // are untrusted: "loose" would let one run script with the user's session.
+      securityLevel: "strict",
       theme: "neutral",
       logLevel: "error",
       themeVariables: {
-        fontFamily: "Inter Tight, Inter, system-ui, sans-serif",
+        fontFamily: "Schibsted Grotesk, system-ui, sans-serif",
         fontSize: "13px",
         primaryTextColor: "#111",
         secondaryTextColor: "#333",
@@ -107,13 +113,13 @@ async function getMermaid() {
   return _mermaid;
 }
 
-export default function MermaidDiagram({ code, accent }) {
+export default function MermaidDiagram({ code }) {
+  const { brand: accentColor } = useTheme();
   const [svg, setSvg] = useState("");
   const [dimensions, setDimensions] = useState({ width: 700, height: 500 });
   const [error, setError] = useState(null);
   const [isOpen, setIsOpen] = useState(false);
   const [zoom, setZoom] = useState(1);
-  const accentColor = accent || "#6B5BFF";
   const previewWidth = useMemo(
     () => Math.round(Math.min(1400, Math.max(560, dimensions.width))),
     [dimensions.width]
@@ -213,8 +219,8 @@ export default function MermaidDiagram({ code, accent }) {
           borderColor: `${accentColor}25`,
         }}
       >
-        <p className="mb-2 font-mono text-[10px] uppercase tracking-[0.16em]">
-          Diagram preview unavailable
+        <p className="mb-2 text-sm font-semibold">
+          This diagram couldn't be drawn
         </p>
         <pre className="max-h-56 overflow-auto whitespace-pre-wrap text-xs text-secondary">
           {cleanDiagramCode(code)}
@@ -229,8 +235,7 @@ export default function MermaidDiagram({ code, accent }) {
         className="flex items-center gap-2 p-4 rounded-xl border my-3"
         style={{ borderColor: `${accentColor}30`, background: "rgba(0,0,0,0.04)" }}
       >
-        <span className="inline-block w-2 h-2 rounded-full animate-pulse" style={{ background: accentColor }} />
-        <span className="text-xs font-mono" style={{ color: accentColor }}>rendering diagram…</span>
+        <span className="text-sm text-tertiary">Drawing the diagram…</span>
       </div>
     );
   }
@@ -245,7 +250,7 @@ export default function MermaidDiagram({ code, accent }) {
           "--diagram-accent": accentColor,
         }}
       >
-        <div className="absolute right-2 top-2 z-10 flex gap-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+        <div className="absolute right-2 top-2 z-10 flex gap-1 transition-opacity md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100">
           <button
             type="button"
             onClick={copyImage}
@@ -290,8 +295,8 @@ export default function MermaidDiagram({ code, accent }) {
             data-testid="mermaid-viewer"
           >
             <div className="flex h-14 shrink-0 items-center justify-between border-b border-white/15 bg-black/55 px-4">
-              <span className="font-mono text-[11px] uppercase tracking-[0.18em] text-white/65">
-                Diagram viewer · {Math.round(zoom * 100)}%
+              <span className="tabular text-sm text-white/80">
+                Diagram, {Math.round(zoom * 100)}%
               </span>
               <div className="flex items-center gap-1">
                 <button

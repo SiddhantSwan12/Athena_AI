@@ -31,7 +31,7 @@ def test_verify_claim_returns_evidence_bounded_verdict(monkeypatch):
     monkeypatch.setattr(fact_check, "web_search", fake_web)
     response = MagicMock()
     response.content = [
-        MagicMock(
+        MagicMock(type="text", 
             text=json.dumps(
                 {
                     "verdict": "supported",
@@ -56,6 +56,7 @@ def test_verify_claim_returns_evidence_bounded_verdict(monkeypatch):
                     "timestamp_seconds": 15,
                 },
                 "technology",
+                user_id="user-1",
             )
         )
 
@@ -86,14 +87,14 @@ def test_verdict_without_selected_evidence_becomes_unverified():
 def test_verify_claims_is_bounded_to_five(monkeypatch):
     calls = []
 
-    async def fake_verify(claim, _vertical):
+    async def fake_verify(claim, _vertical, **_kwargs):
         calls.append(claim["claim"])
         return {"claim": claim["claim"], "verdict": "unverified"}
 
     monkeypatch.setattr(fact_check, "verify_claim", fake_verify)
     claims = [{"claim": f"claim {index}"} for index in range(8)]
 
-    result = asyncio.run(fact_check.verify_claims(claims, "education"))
+    result = asyncio.run(fact_check.verify_claims(claims, "education", user_id="user-1"))
 
     assert len(result) == 5
     assert len(calls) == 5
@@ -199,6 +200,7 @@ def test_verify_claim_deduplicates_trailing_slash_urls(monkeypatch):
                 "timestamp_seconds": 10,
             },
             "technology",
+            user_id="user-1",
         )
     )
 
@@ -249,6 +251,7 @@ def test_verify_time_sensitive_claim_uses_current_and_official_search(monkeypatc
                 "timestamp_seconds": 20,
             },
             "technology",
+            user_id="user-1",
         )
     )
 

@@ -3,24 +3,19 @@ import asyncio
 import json
 import logging
 import re
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from typing import Any
 from urllib.parse import urlparse
 
 import anthropic
 
-from config import settings
+from services import llm
 from services.retriever import retrieve_chunks
 from services.web_search import web_search
 
 logger = logging.getLogger(__name__)
 
-_client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
-_MODEL_CANDIDATES = [
-    "claude-sonnet-4-5",
-    "claude-3-5-sonnet-latest",
-    "claude-3-5-sonnet-20241022",
-]
+_client = anthropic.Anthropic(api_key=llm.API_KEY)
 _ALLOWED_VERDICTS = {
     "supported",
     "contradicted",
@@ -156,10 +151,10 @@ def _freshness_score(published_date: str | None) -> float:
             published_date.replace("Z", "+00:00")
         )
         if published.tzinfo is None:
-            published = published.replace(tzinfo=timezone.utc)
+            published = published.replace(tzinfo=UTC)
         age_days = max(
             0,
-            (datetime.now(timezone.utc) - published).days,
+            (datetime.now(UTC) - published).days,
         )
     except (TypeError, ValueError):
         return 0.55
@@ -324,35 +319,23 @@ def _verify_sync(claim: str, evidence: list[dict[str, Any]]) -> dict[str, Any]:
         f"CLAIM:\n{claim}\n\n"
         f"EVIDENCE:\n{json.dumps(evidence, ensure_ascii=True)}"
     )
-    last_error: Exception | None = None
-    for model in _MODEL_CANDIDATES:
-        try:
-            response = _client.messages.create(
-                model=model,
-                max_tokens=500,
-                temperature=0,
-                system=_SYSTEM_PROMPT.replace(
-                    "{current_date}",
-                    date.today().isoformat(),
-                ),
-                messages=[{"role": "user", "content": prompt}],
-            )
-            return _parse_verdict(
-                response.content[0].text,
-                {item["id"] for item in evidence},
-            )
-        except anthropic.NotFoundError as exc:
-            last_error = exc
-            continue
-        except Exception as exc:
-            last_error = exc
-            break
-    raise FactCheckError("Claim verification is temporarily unavailable") from last_error
+    try:
+        text = llm.complete(
+            _client,
+            system=_SYSTEM_PROMPT.replace("{current_date}", date.today().isoformat()),
+            messages=[{"role": "user", "content": prompt}],
+            answer_tokens=700,
+        )
+        return _parse_verdict(text, {item["id"] for item in evidence})
+    except Exception as exc:
+        raise FactCheckError("Claim verification is temporarily unavailable") from exc
 
 
 async def verify_claim(
     claim: dict[str, Any],
     vertical: str,
+    *,
+    user_id: str,
 ) -> dict[str, Any]:
     claim_text = str(claim.get("claim") or "").strip()
     if not claim_text:
@@ -388,7 +371,7 @@ async def verify_claim(
         )
 
     chunks, *web_batches = await asyncio.gather(
-        retrieve_chunks(claim_text, vertical, top_k=3, threshold=0.45),
+        retrieve_chunks(claim_text, user_id=user_id, top_k=3, threshold=0.45),
         *search_tasks,
     )
     seen_urls: set[str] = set()
@@ -443,12 +426,14 @@ async def verify_claim(
 async def verify_claims(
     claims: list[dict[str, Any]],
     vertical: str,
+    *,
+    user_id: str,
 ) -> list[dict[str, Any]]:
     bounded = claims[:_MAX_CLAIMS]
     if not bounded:
         return []
     results = await asyncio.gather(
-        *(verify_claim(claim, vertical) for claim in bounded),
+        *(verify_claim(claim, vertical, user_id=user_id) for claim in bounded),
         return_exceptions=True,
     )
     verified: list[dict[str, Any]] = []

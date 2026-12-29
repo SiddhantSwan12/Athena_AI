@@ -1,170 +1,112 @@
 import { useEffect, useState } from "react";
-import {
-  ArrowLeft,
-  Check,
-  Copy,
-  ExternalLink,
-  FileSearch,
-  Printer,
-} from "lucide-react";
 import { Link, useParams } from "react-router-dom";
+import { ArrowLeft, Check, ExternalLink, Link2, MessageSquareText, Printer } from "lucide-react";
 import { toast } from "sonner";
 
-import TopBar from "../components/layout/TopBar";
+import AppShell from "../components/layout/AppShell";
 import { convosApi } from "../lib/api";
+import { useConnection } from "../lib/ConnectionContext";
+import { outcomeOf, percentOf, verdictOf } from "../lib/status";
 
-const RESULT_LABELS = {
-  claims_supported: "Claims supported",
-  claims_contradicted: "Claims contradicted",
-  mixed_or_misleading: "Mixed or misleading",
-  likely_authentic: "Likely authentic",
-  likely_ai_generated: "Likely AI-generated",
-  possibly_manipulated: "Possibly manipulated",
-  insufficient_evidence: "Insufficient evidence",
-  informational: "Investigation summary",
-};
+const EXAMPLE = "Fact-check this: adults need only five hours of sleep a night.";
+const isWebAddress = (url) => /^https?:\/\//i.test(url || "");
 
-const RESULT_COLORS = {
-  claims_supported: "#22C55E",
-  claims_contradicted: "#EF4444",
-  mixed_or_misleading: "#F59E0B",
-  likely_authentic: "#22C55E",
-  likely_ai_generated: "#A855F7",
-  possibly_manipulated: "#F59E0B",
-  insufficient_evidence: "#94A3B8",
-  informational: "#38BDF8",
-};
+function Outcome({ label, className = "" }) {
+  const { label: name, color, icon: Icon } = outcomeOf(label);
+  return (
+    <span className={`inline-flex items-center gap-1.5 font-semibold ${className}`} style={{ color }}>
+      <Icon className="h-4 w-4 shrink-0" /> {name}
+    </span>
+  );
+}
 
-function ReportDetails({ report }) {
+function Report({ report }) {
   const [copied, setCopied] = useState(false);
-  const color = RESULT_COLORS[report.overall_label] || RESULT_COLORS.informational;
   const copyLink = async () => {
     try {
       await navigator.clipboard.writeText(window.location.href);
       setCopied(true);
-      toast.success("Report link copied");
       window.setTimeout(() => setCopied(false), 1600);
     } catch {
-      toast.error("Could not copy the report link");
+      toast.error("This browser didn't allow copying.");
     }
   };
 
   return (
-    <article className="mx-auto w-full max-w-4xl px-5 py-8 sm:px-8 print:max-w-none print:px-0">
-      <div className="mb-6 flex items-center justify-between gap-3 print:hidden">
-        <Link
-          to="/investigations"
-          className="flex items-center gap-1.5 text-xs text-secondary hover:text-primary"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          All reports
+    <article className="mx-auto max-w-3xl py-8 sm:py-12 print:max-w-none print:py-0">
+      <div className="mb-8 flex flex-wrap items-center gap-2 print:hidden">
+        <Link to="/investigations" className="btn btn-text mr-auto !px-2">
+          <ArrowLeft className="h-4 w-4" /> All reports
         </Link>
-        <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={copyLink}
-            className="flex h-9 items-center gap-2 rounded-md border border-border px-3 text-xs text-secondary hover:text-primary"
-            data-testid="copy-investigation-link"
-          >
-            {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-            {copied ? "Copied" : "Copy link"}
-          </button>
-          <button
-            type="button"
-            onClick={() => window.print()}
-            className="flex h-9 items-center gap-2 rounded-md border border-border px-3 text-xs text-secondary hover:text-primary"
-            data-testid="print-investigation"
-          >
-            <Printer className="h-4 w-4" />
-            Print / PDF
-          </button>
-        </div>
+        <Link to={`/chat/${report.conversation_id}`} className="btn btn-quiet">
+          <MessageSquareText className="h-4 w-4" /> Open the chat
+        </Link>
+        <button type="button" onClick={copyLink} className="btn btn-quiet" title="Only you can open it" data-testid="copy-investigation-link">
+          {copied ? <Check className="h-4 w-4" /> : <Link2 className="h-4 w-4" />}
+          {copied ? "Copied" : "Copy link"}
+        </button>
+        <button type="button" onClick={() => window.print()} className="btn btn-quiet" data-testid="print-investigation">
+          <Printer className="h-4 w-4" /> Print or save
+        </button>
       </div>
 
-      <header className="border-b border-border pb-6">
-        <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-tertiary">
-          Athena investigation · {report.input_type}
-        </p>
-        <h1 className="mt-3 font-display text-3xl text-primary sm:text-5xl">
-          {report.title}
-        </h1>
-        <div className="mt-4 flex flex-wrap items-center gap-3">
-          <span className="text-sm font-medium" style={{ color }}>
-            {RESULT_LABELS[report.overall_label] || report.overall_label}
-          </span>
-          {report.confidence > 0 && (
-            <span className="font-mono text-xs text-tertiary">
-              {Math.round(report.confidence * 100)}% confidence
-            </span>
-          )}
-          <span className="font-mono text-xs text-tertiary">
-            {new Date(report.created_at).toLocaleString()}
-          </span>
-        </div>
-        <p className="mt-4 max-w-3xl text-sm leading-7 text-secondary">
-          {report.summary}
-        </p>
-      </header>
+      <h1 className="text-3xl font-bold tracking-tight [overflow-wrap:anywhere] sm:text-4xl">{report.title}</h1>
+      <p className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1">
+        <Outcome label={report.overall_label} className="text-lg" />
+        {report.confidence > 0 && <span className="text-secondary">{percentOf(report.confidence)}% confidence</span>}
+      </p>
+      <p className="mt-4 text-lg leading-relaxed text-secondary">{report.summary}</p>
+      <p className="mt-3 text-sm text-tertiary">
+        From {report.input_type === "audio" || report.input_type === "image" ? "an" : "a"} {report.input_type} question, {new Date(report.created_at).toLocaleString()}
+      </p>
 
       {report.claims?.length > 0 && (
-        <section className="border-b border-border py-6">
-          <h2 className="text-lg font-medium text-primary">Checked claims</h2>
-          <div className="mt-4 space-y-4">
-            {report.claims.map((claim, index) => (
-              <div key={claim.id || index}>
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-mono text-[10px] uppercase text-tertiary">
-                    {claim.timestamp && claim.timestamp !== "00:00"
-                      ? claim.timestamp
-                      : `Claim ${index + 1}`}
-                  </span>
-                  <span className="font-mono text-[10px] uppercase text-primary">
-                    {claim.verdict || "unverified"}
-                  </span>
-                </div>
-                <p className="mt-1 text-sm text-primary">{claim.claim}</p>
-                <p className="mt-1 text-sm leading-6 text-secondary">
-                  {claim.explanation}
-                </p>
-              </div>
-            ))}
-          </div>
+        <section className="mt-10">
+          <h2 className="mb-3 text-lg font-bold">Checked claims</h2>
+          <ol>
+            {report.claims.map((claim, i) => {
+              const { label, color, icon: Icon } = verdictOf(claim.verdict);
+              return (
+                <li key={claim.id || i} className="border-t border-border py-4 last:border-b">
+                  <p className="flex items-center gap-1.5 text-sm font-semibold" style={{ color }}>
+                    <Icon className="h-4 w-4" /> {label}
+                    {claim.timestamp && claim.timestamp !== "00:00" && (
+                      <span className="tabular ml-1 font-normal text-tertiary">at {claim.timestamp}</span>
+                    )}
+                  </p>
+                  <p className="quote mt-1.5 text-lg">{claim.claim}</p>
+                  {claim.explanation && <p className="mt-1.5 leading-relaxed text-secondary">{claim.explanation}</p>}
+                </li>
+              );
+            })}
+          </ol>
         </section>
       )}
 
       {report.evidence?.length > 0 && (
-        <section className="border-b border-border py-6">
-          <h2 className="text-lg font-medium text-primary">Evidence</h2>
-          <div className="mt-3 space-y-2">
-            {report.evidence.map((item, index) =>
-              item.url ? (
-                <a
-                  key={`${item.url}-${index}`}
-                  href={item.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="flex items-center gap-2 text-sm text-secondary hover:text-primary"
-                >
-                  <ExternalLink className="h-4 w-4 shrink-0" />
-                  {item.title}
-                </a>
-              ) : (
-                <p key={`${item.title}-${index}`} className="text-sm text-secondary">
-                  {item.title}
-                </p>
-              )
-            )}
-          </div>
+        <section className="mt-10">
+          <h2 className="mb-3 text-lg font-bold">Evidence</h2>
+          <ul className="space-y-2">
+            {report.evidence.map((item, i) => (
+              <li key={`${item.url || item.title}-${i}`}>
+                {isWebAddress(item.url) ? (
+                  <a href={item.url} target="_blank" rel="noopener noreferrer nofollow" className="link inline-flex items-center gap-1.5">
+                    {item.title} <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                  </a>
+                ) : (
+                  item.title
+                )}
+              </li>
+            ))}
+          </ul>
         </section>
       )}
 
       {report.limitations?.length > 0 && (
-        <section className="py-6">
-          <h2 className="text-lg font-medium text-primary">Limitations</h2>
-          <ul className="mt-3 space-y-2 text-sm leading-6 text-secondary">
-            {report.limitations.map((item, index) => (
-              <li key={index}>• {item}</li>
-            ))}
+        <section className="mt-10">
+          <h2 className="mb-3 text-lg font-bold">What this report can't tell you</h2>
+          <ul className="list-disc space-y-1.5 pl-5 leading-relaxed text-secondary">
+            {report.limitations.map((item, i) => <li key={i}>{item}</li>)}
           </ul>
         </section>
       )}
@@ -172,71 +114,68 @@ function ReportDetails({ report }) {
   );
 }
 
-export default function InvestigationsPage() {
-  const { investigationId } = useParams();
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    const request = investigationId
-      ? convosApi.getInvestigation(investigationId)
-      : convosApi.listInvestigations();
-    request
-      .then((result) => {
-        if (active) setData(result);
-      })
-      .catch(() => toast.error("Could not load investigations"))
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [investigationId]);
-
+function ReportList({ reports }) {
   return (
-    <div className="min-h-screen bg-void text-primary">
-      <div className="print:hidden">
-        <TopBar showSwitcher={false} />
-      </div>
-      {loading ? (
-        <div className="flex min-h-[60vh] items-center justify-center font-mono text-xs text-tertiary">
-          Loading investigations…
-        </div>
-      ) : investigationId && data ? (
-        <ReportDetails report={data} />
-      ) : (
-        <main className="mx-auto max-w-5xl px-5 py-8 sm:px-8">
-          <div className="flex items-center gap-3">
-            <FileSearch className="h-5 w-5 text-tertiary" />
-            <h1 className="font-display text-3xl text-primary">Investigations</h1>
-          </div>
-          <div className="mt-7 divide-y divide-border border-y border-border">
-            {(data || []).map((report) => (
-              <Link
-                key={report.id}
-                to={`/investigations/${report.id}`}
-                className="grid gap-2 py-4 hover:bg-surface/40 sm:grid-cols-[1fr_auto] sm:px-3"
-              >
-                <div className="min-w-0">
-                  <p className="truncate text-sm text-primary">{report.title}</p>
-                  <p className="mt-1 text-xs text-secondary">{report.summary}</p>
-                </div>
-                <div className="font-mono text-[10px] uppercase text-tertiary">
-                  {RESULT_LABELS[report.overall_label] || report.overall_label}
-                </div>
+    <div className="mx-auto max-w-3xl py-8 sm:py-12">
+      <h1 className="text-3xl font-bold tracking-tight">Fact-check reports</h1>
+      <p className="mt-2 max-w-xl leading-relaxed text-secondary">
+        Ask Athena to fact-check something, or give it an image, recording or video. It checks each claim against evidence and keeps the report here.
+      </p>
+      {reports.length ? (
+        <ul className="mt-8">
+          {reports.map((report) => (
+            <li key={report.id} className="border-t border-border last:border-b">
+              <Link to={`/investigations/${report.id}`} className="group block py-4">
+                <Outcome label={report.overall_label} className="text-sm" />
+                <p className="mt-1 font-semibold group-hover:text-brand">{report.title}</p>
+                <p className="mt-1 line-clamp-2 text-sm text-secondary">{report.summary}</p>
               </Link>
-            ))}
-            {!data?.length && (
-              <p className="py-10 text-center text-sm text-tertiary">
-                No investigations saved yet.
-              </p>
-            )}
-          </div>
-        </main>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <div className="mt-8 rounded-xl border border-dashed border-muted px-5 py-8 text-center">
+          <p className="text-secondary">No reports yet. Try one with a claim from the sample library.</p>
+          <Link to="/chat" state={{ draft: EXAMPLE }} className="btn btn-primary mt-4">Fact-check a claim</Link>
+        </div>
       )}
     </div>
+  );
+}
+
+export default function InvestigationsPage() {
+  const { investigationId } = useParams();
+  const { status } = useConnection();
+  const [result, setResult] = useState({ id: null, data: null, error: "" });
+
+  useEffect(() => {
+    let live = true;
+    (investigationId ? convosApi.getInvestigation(investigationId) : convosApi.listInvestigations())
+      .then((data) => live && setResult({ id: investigationId, data, error: "" }))
+      .catch((error) => {
+        if (!live) return;
+        const missing = error?.response?.status === 404;
+        setResult({ id: investigationId, data: null, error: missing ? "This report doesn't exist, or it belongs to someone else." : "Reports can't be loaded right now." });
+      });
+    return () => {
+      live = false;
+    };
+  }, [investigationId, status]);
+
+  // Between two pages the previous result is still here; it must not be drawn as the new one.
+  const { data, error } = result.id === investigationId ? result : {};
+  return (
+    <AppShell title={investigationId ? data?.title || "Report" : "Fact-check reports"} testid="investigations-page">
+      <div className="flex-1 overflow-y-auto px-4 sm:px-8 print:overflow-visible">
+        {data ? (
+          investigationId ? <Report report={data} /> : <ReportList reports={data} />
+        ) : (
+          <div className="py-24 text-center text-secondary">
+            <p>{error || "Loading"}</p>
+            {error && investigationId && <Link to="/investigations" className="link mt-3 inline-block">See all reports</Link>}
+          </div>
+        )}
+      </div>
+    </AppShell>
   );
 }

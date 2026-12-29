@@ -4,22 +4,17 @@ import json
 import logging
 import re
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 import anthropic
 
-from config import settings
+from services import llm
 from services.fact_check import verify_claims
 
 logger = logging.getLogger(__name__)
 
-_client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
-_MODEL_CANDIDATES = [
-    "claude-sonnet-4-5",
-    "claude-3-5-sonnet-latest",
-    "claude-3-5-sonnet-20241022",
-]
+_client = anthropic.Anthropic(api_key=llm.API_KEY)
 _MAX_CLAIMS = 5
 _MAX_CONTEXT_CHARS = 9000
 _INVESTIGATION_SEMAPHORE = asyncio.Semaphore(3)
@@ -99,45 +94,37 @@ def _extract_claims_sync(content: str) -> list[dict[str, Any]]:
     prompt = _EXTRACTION_PROMPT.format(
         content=clean_untrusted_content(content)
     )
-    last_error: Exception | None = None
-    for model in _MODEL_CANDIDATES:
-        try:
-            response = _client.messages.create(
-                model=model,
-                max_tokens=900,
-                temperature=0,
-                messages=[{"role": "user", "content": prompt}],
-            )
-            payload = _extract_json(response.content[0].text)
-            claims: list[dict[str, Any]] = []
-            for item in (payload.get("claims") or [])[:_MAX_CLAIMS]:
-                if not isinstance(item, dict):
-                    continue
-                claim = str(item.get("claim") or "").strip()
-                if len(claim) < 8:
-                    continue
-                try:
-                    seconds = max(
-                        0,
-                        float(item.get("timestamp_seconds") or 0),
-                    )
-                except (TypeError, ValueError):
-                    seconds = 0
-                claims.append(
-                    {
-                        "claim": claim[:800],
-                        "timestamp": str(item.get("timestamp") or "00:00")[:12],
-                        "timestamp_seconds": seconds,
-                    }
+    try:
+        text = llm.complete(
+            _client,
+            messages=[{"role": "user", "content": prompt}],
+            answer_tokens=1200,
+        )
+        payload = _extract_json(text)
+        claims: list[dict[str, Any]] = []
+        for item in (payload.get("claims") or [])[:_MAX_CLAIMS]:
+            if not isinstance(item, dict):
+                continue
+            claim = str(item.get("claim") or "").strip()
+            if len(claim) < 8:
+                continue
+            try:
+                seconds = max(
+                    0,
+                    float(item.get("timestamp_seconds") or 0),
                 )
-            return claims
-        except anthropic.NotFoundError as exc:
-            last_error = exc
-            continue
-        except Exception as exc:
-            last_error = exc
-            break
-    raise InvestigationError("Claim extraction is temporarily unavailable") from last_error
+            except (TypeError, ValueError):
+                seconds = 0
+            claims.append(
+                {
+                    "claim": claim[:800],
+                    "timestamp": str(item.get("timestamp") or "00:00")[:12],
+                    "timestamp_seconds": seconds,
+                }
+            )
+        return claims
+    except Exception as exc:
+        raise InvestigationError("Claim extraction is temporarily unavailable") from exc
 
 
 async def extract_claims(content: str) -> list[dict[str, Any]]:
@@ -147,6 +134,8 @@ async def extract_claims(content: str) -> list[dict[str, Any]]:
 async def investigate_claims(
     content: str,
     vertical: str,
+    *,
+    user_id: str,
 ) -> list[dict[str, Any]]:
     async with _INVESTIGATION_SEMAPHORE:
         try:
@@ -157,7 +146,7 @@ async def investigate_claims(
             if not claims:
                 return []
             return await asyncio.wait_for(
-                verify_claims(claims, vertical),
+                verify_claims(claims, vertical, user_id=user_id),
                 timeout=75,
             )
         except (InvestigationError, TimeoutError) as exc:
@@ -314,7 +303,7 @@ def build_investigation(
             sources or [],
         ),
         "limitations": (limitations or [])[:8],
-        "created_at": datetime.now(timezone.utc).isoformat(),
+        "created_at": datetime.now(UTC).isoformat(),
     }
 
 

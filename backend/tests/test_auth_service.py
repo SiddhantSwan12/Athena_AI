@@ -23,7 +23,7 @@ def _creds(token: str) -> HTTPAuthorizationCredentials:
 
 
 def _configure_jwt(monkeypatch):
-    monkeypatch.setattr(auth_service.settings, "JWT_SECRET", "unit-test-secret")
+    monkeypatch.setattr(auth_service.settings, "JWT_SECRET", "unit-test-secret-of-at-least-32-bytes")
     monkeypatch.setattr(auth_service.settings, "JWT_ALGORITHM", "HS256")
     monkeypatch.setattr(auth_service.settings, "JWT_EXPIRES_MINUTES", 30)
 

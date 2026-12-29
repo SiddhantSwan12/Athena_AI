@@ -1,0 +1,136 @@
+{
+  "with_topic_words": {
+    "finance": [
+      "Should I put my savings into index funds or bonds?",
+      "How does a mortgage refinance work?",
+      "What drives inflation higher?",
+      "Is my daily budget realistic for retirement?",
+      "Explain how dividends are taxed",
+      "What happened to crypto prices this week?"
+    ],
+    "health": [
+      "Why do I wake up tired after eight hours of sleep?",
+      "What are the early symptoms of diabetes?",
+      "How much protein should I eat in my diet?",
+      "Does this vaccine need a second dose?",
+      "Can therapy help with anxiety?",
+      "Is it safe to exercise after surgery?"
+    ],
+    "education": [
+      "Explain the theorem of Pythagoras",
+      "How should I study for a chemistry exam?",
+      "What did Newton contribute to physics?",
+      "Which university course covers linear algebra?",
+      "Help me outline a history essay",
+      "What is the concept of entropy?"
+    ],
+    "technology": [
+      "How does a neural network learn?",
+      "Which GPU is best for running AI models?",
+      "Is this API secure against hackers?",
+      "What is the difference between SQL and NoSQL databases?",
+      "How do I debug my programming project?",
+      "What does cloud software cost to host?"
+    ],
+    "geopolitics": [
+      "What did the NATO summit decide?",
+      "Why were sanctions placed on Iran?",
+      "Will the ceasefire hold?",
+      "Who won the presidential election in France?",
+      "How does the UN security council vote?",
+      "What caused the military coup?"
+    ],
+    "law": [
+      "Can my landlord break the contract?",
+      "What rights do I have if I am arrested?",
+      "How do I appeal a court verdict?",
+      "Do I need a lawyer to file a lawsuit?",
+      "What does GDPR compliance require?",
+      "Who appoints judges to the tribunal?"
+    ],
+    "environment": [
+      "How fast are glaciers melting?",
+      "What is the carbon footprint of a flight?",
+      "Do solar panels work in winter?",
+      "Which species are threatened by deforestation?",
+      "How does plastic pollution reach the ocean?",
+      "Is wind power renewable?"
+    ],
+    "business": [
+      "How do I pitch my startup to investors?",
+      "What is a good marketing strategy for a new brand?",
+      "How do franchises make a profit?",
+      "Why did the merger between the two companies fail?",
+      "How can we reduce customer churn?",
+      "Who is the CEO of the company?"
+    ],
+    "sports": [
+      "Who won the cricket world cup match?",
+      "What is the offside rule in football?",
+      "How many goals did the striker score?",
+      "Which team has the most NBA championships?",
+      "Who is the best tennis player right now?",
+      "When do the Olympics start?"
+    ],
+    "entertainment": [
+      "Which film won the Oscars this year?",
+      "What is the best album by that singer?",
+      "Is the new Netflix series worth watching?",
+      "Who is directing the next movie?",
+      "When is the concert?",
+      "Which celebrity hosted the Grammys?"
+    ]
+  },
+  "plain_wording": {
+    "finance": [
+      "Is it better to rent or buy a house?",
+      "How do I start putting money aside for my kids?",
+      "Why did my shares fall yesterday?"
+    ],
+    "health": [
+      "My back hurts when I sit all day, what can I do?",
+      "Is it bad to skip breakfast?",
+      "How do I know if I have the flu?"
+    ],
+    "education": [
+      "Why is the sky blue?",
+      "What is the difference between there and their?",
+      "How do I solve a quadratic equation?"
+    ],
+    "technology": [
+      "Why is my laptop so slow?",
+      "What does a firewall actually do?",
+      "Should I learn Python or Rust first?"
+    ],
+    "geopolitics": [
+      "Why are the two countries fighting over the border?",
+      "What is China's position on Taiwan?",
+      "How did Brexit change trade with Europe?"
+    ],
+    "law": [
+      "Can my boss fire me without a reason?",
+      "What happens if I die without a will?",
+      "Is it illegal to record a phone call?"
+    ],
+    "environment": [
+      "Is it greener to drive an electric car?",
+      "Why are bees disappearing?",
+      "What can I do to cut my household waste?"
+    ],
+    "business": [
+      "How do I price a new product?",
+      "When should a small company hire its first manager?",
+      "What makes a good company culture?"
+    ],
+    "sports": [
+      "How do I run a faster marathon?",
+      "Who holds the 100 metre record?",
+      "What is a hat-trick?"
+    ],
+    "entertainment": [
+      "What should I watch this weekend?",
+      "Who played the Joker?",
+      "Which band is headlining Glastonbury?"
+    ]
+  }
+}

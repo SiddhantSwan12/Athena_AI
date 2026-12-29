@@ -1,0 +1,7 @@
+-r requirements.txt
+httpx
+mongomock-motor
+pip-audit
+pytest
+requests
+ruff

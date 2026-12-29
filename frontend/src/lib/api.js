@@ -1,168 +1,176 @@
 import axios from "axios";
 
-const BASE = process.env.REACT_APP_BACKEND_URL;
+export const BASE = (process.env.REACT_APP_BACKEND_URL || "").replace(/\/+$/, "");
 
-const api = axios.create({
-  baseURL: BASE,
-  headers: { "Content-Type": "application/json" },
-});
+export const TOKEN_KEY = "athena_token";
+export const USER_KEY = "athena_user";
+// Sent on window, so that this file needs to know nothing about React or routing.
+export const SESSION_EXPIRED = "athena:session-expired";
+export const CONNECTION_TROUBLE = "athena:connection-trouble";
 
-api.interceptors.request.use((cfg) => {
-  const token = localStorage.getItem("athena_token");
-  if (token) cfg.headers.Authorization = `Bearer ${token}`;
-  return cfg;
+const announce = (name) => window.dispatchEvent(new Event(name));
+
+const api = axios.create({ baseURL: BASE, timeout: 30_000 });
+
+api.interceptors.request.use((config) => {
+  const token = localStorage.getItem(TOKEN_KEY);
+  if (token) config.headers.Authorization = `Bearer ${token}`;
+  return config;
 });
 
 api.interceptors.response.use(
-  (r) => r,
-  (err) => {
-    if (err?.response?.status === 401) {
-      const path = window.location.pathname;
-      if (!path.startsWith("/login") && !path.startsWith("/signup") && path !== "/") {
-        localStorage.removeItem("athena_token");
-        localStorage.removeItem("athena_user");
-        window.location.href = "/login";
-      }
+  (response) => {
+    // A wrong API address on a single-page host answers 200 with the app's own HTML.
+    if (typeof response.data === "string" && /^\s*<!doctype html/i.test(response.data)) {
+      announce(CONNECTION_TROUBLE);
+      return Promise.reject(new Error("Network Error"));
     }
-    return Promise.reject(err);
+    return response;
+  },
+  (error) => {
+    const status = error?.response?.status;
+    if (status === 401 && localStorage.getItem(TOKEN_KEY)) announce(SESSION_EXPIRED);
+    if (!error?.response || status >= 500) announce(CONNECTION_TROUBLE);
+    return Promise.reject(error);
   }
 );
 
+const data = (request) => request.then((response) => response.data);
+
 export const authApi = {
-  signup: (data) => api.post("/api/auth/signup", data).then((r) => r.data),
-  login: (data) => api.post("/api/auth/login", data).then((r) => r.data),
-  me: () => api.get("/api/auth/me").then((r) => r.data),
+  signup: (body) => data(api.post("/api/auth/signup", body)),
+  login: (body) => data(api.post("/api/auth/login", body)),
+  guest: () => data(api.post("/api/auth/guest")),
+  me: () => data(api.get("/api/auth/me")),
+};
+
+export const healthApi = {
+  // 503 is a normal answer here: the body says what is wrong.
+  check: () => data(api.get("/api/health", { timeout: 20_000, validateStatus: (s) => s === 200 || s === 503 })),
+};
+
+export const demoApi = {
+  search: (question) => data(api.post("/api/demo/search", { question }, { timeout: 15_000 })),
 };
 
 export const speechApi = {
-  realtimeToken: () =>
-    api.post("/api/speech/realtime-token").then((r) => r.data),
+  realtimeToken: () => data(api.post("/api/speech/realtime-token")),
 };
 
+const STREAM_ROUTES = { youtube: "stream-youtube", audio: "stream-audio", image: "stream-image" };
+
+function streamRequest(payload, attachment) {
+  const token = localStorage.getItem(TOKEN_KEY);
+  const headers = token ? { Authorization: `Bearer ${token}` } : {};
+  if (attachment && attachment.kind !== "youtube") {
+    const body = new FormData();
+    body.append("query", payload.query || "");
+    if (payload.vertical) body.append("vertical", payload.vertical);
+    if (payload.conversation_id) body.append("conversation_id", payload.conversation_id);
+    body.append(attachment.kind, attachment.file);
+    return { headers, body };
+  }
+  return {
+    headers: { ...headers, "Content-Type": "application/json" },
+    body: JSON.stringify(attachment ? { ...payload, youtube_url: attachment.url } : payload),
+  };
+}
+
+function parseEvent(block) {
+  const lines = block.split(/\r?\n/);
+  const name = lines.find((line) => line.startsWith("event:"))?.slice(6).trim();
+  const body = lines
+    .filter((line) => line.startsWith("data:"))
+    .map((line) => line.slice(5).trim())
+    .join("\n");
+  return name && body ? { name, data: JSON.parse(body) } : null;
+}
+
 export const chatApi = {
-  send: (payload) => api.post("/api/chat", payload).then((r) => r.data),
-  stream: async (payload, handlers = {}, attachment = null) => {
-    const token = localStorage.getItem("athena_token");
-    const isYoutube = attachment?.kind === "youtube";
-    const formData = attachment && !isYoutube ? new FormData() : null;
-    if (formData) {
-      formData.append("query", payload.query || "");
-      if (payload.vertical) formData.append("vertical", payload.vertical);
-      if (payload.conversation_id) {
-        formData.append("conversation_id", payload.conversation_id);
-      }
-      formData.append(attachment.kind, attachment.file);
+  stream: async (payload, handlers = {}, attachment = null, signal = undefined) => {
+    let response;
+    try {
+      response = await fetch(`${BASE}/api/chat/${STREAM_ROUTES[attachment?.kind] || "stream"}`, {
+        method: "POST",
+        signal,
+        ...streamRequest(payload, attachment),
+      });
+    } catch (error) {
+      if (error?.name === "AbortError") throw error;
+      announce(CONNECTION_TROUBLE);
+      throw new Error("Network Error");
     }
 
-    const endpoint = attachment
-      ? isYoutube
-        ? "stream-youtube"
-        : attachment.kind === "audio"
-        ? "stream-audio"
-        : "stream-image"
-      : "stream";
-    const res = await fetch(
-      `${BASE}/api/chat/${endpoint}`,
-      {
-      method: "POST",
-      headers: {
-        ...(!attachment || isYoutube
-          ? { "Content-Type": "application/json" }
-          : {}),
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
-      body:
-        formData ||
-        JSON.stringify(
-          isYoutube
-            ? { ...payload, youtube_url: attachment.url }
-            : payload
-        ),
-      }
-    );
-
-    if (res.status === 401) {
-      localStorage.removeItem("athena_token");
-      localStorage.removeItem("athena_user");
-      window.location.href = "/login";
-      throw new Error("Unauthorized");
+    if (response.status === 401) {
+      announce(SESSION_EXPIRED);
+      throw new Error("Your session has ended. Sign in again to continue.");
+    }
+    if (!response.ok) {
+      if (response.status >= 500) announce(CONNECTION_TROUBLE);
+      const body = await response.json().catch(() => null);
+      const error = new Error("Athena couldn't answer that. Please try again.");
+      error.response = { status: response.status, data: body };
+      throw error;
+    }
+    if (!response.body || !response.headers.get("content-type")?.includes("text/event-stream")) {
+      announce(CONNECTION_TROUBLE);
+      throw new Error("Network Error");
     }
 
-    if (!res.ok || !res.body) {
-      let detail = "Request failed";
-      try {
-        const data = await res.json();
-        detail = data?.detail || detail;
-      } catch {
-        detail = res.statusText || detail;
-      }
-      throw new Error(detail);
-    }
-
-    const reader = res.body.getReader();
+    const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let buffer = "";
-    let finalData = null;
+    let final = null;
 
     const dispatch = (block) => {
-      const lines = block.split("\n");
-      const eventLine = lines.find((line) => line.startsWith("event:"));
-      const dataLines = lines.filter((line) => line.startsWith("data:"));
-      if (!eventLine || !dataLines.length) return;
-
-      const event = eventLine.slice("event:".length).trim();
-      const rawData = dataLines.map((line) => line.slice("data:".length).trim()).join("\n");
-      const data = JSON.parse(rawData);
-
-      if (event === "progress") handlers.onProgress?.(data);
-      if (event === "meta") handlers.onMeta?.(data);
-      if (event === "token") handlers.onToken?.(data);
-      if (event === "done") {
-        finalData = data;
-        handlers.onDone?.(data);
-      }
+      const event = parseEvent(block);
+      if (!event) return;
+      if (event.name === "error") throw new Error(event.data.detail);
+      if (event.name === "progress") handlers.onProgress?.(event.data);
+      if (event.name === "meta") handlers.onMeta?.(event.data);
+      if (event.name === "token") handlers.onToken?.(event.data);
+      if (event.name === "done") final = event.data;
     };
 
-    while (true) {
+    for (;;) {
       const { value, done } = await reader.read();
       buffer += decoder.decode(value || new Uint8Array(), { stream: !done });
-      const parts = buffer.split("\n\n");
-      buffer = parts.pop() || "";
-      parts.forEach(dispatch);
+      const blocks = buffer.split("\n\n");
+      buffer = blocks.pop() || "";
+      blocks.forEach(dispatch);
       if (done) break;
     }
-
     if (buffer.trim()) dispatch(buffer);
-    if (!finalData) {
-      throw new Error("The response stream ended before Athena finished");
-    }
-    return finalData;
+    if (!final) throw new Error("The connection closed before the answer was finished.");
+    return final;
   },
 };
 
 export const ingestApi = {
-  uploadFile: (file, vertical, title) => {
-    const fd = new FormData();
-    fd.append("file", file);
-    fd.append("vertical", vertical);
-    fd.append("title", title);
-    return api
-      .post("/api/ingest/file", fd, { headers: { "Content-Type": "multipart/form-data" } })
-      .then((r) => r.data);
+  uploadFile: (file, vertical, title, onProgress) => {
+    const body = new FormData();
+    body.append("file", file);
+    body.append("vertical", vertical);
+    body.append("title", title);
+    return data(
+      api.post("/api/ingest/file", body, {
+        timeout: 120_000,
+        onUploadProgress: (event) => event.total && onProgress?.(event.loaded / event.total),
+      })
+    );
   },
-  uploadText: (payload) => api.post("/api/ingest/text", payload).then((r) => r.data),
-  listDocuments: () => api.get("/api/ingest/documents").then((r) => r.data),
-  deleteDocument: (id) => api.delete(`/api/ingest/documents/${id}`).then((r) => r.data),
+  uploadText: (body) => data(api.post("/api/ingest/text", body, { timeout: 120_000 })),
+  listDocuments: () => data(api.get("/api/ingest/documents")),
+  listShared: () => data(api.get("/api/ingest/documents/shared")),
+  deleteDocument: (id) => data(api.delete(`/api/ingest/documents/${id}`)),
 };
 
 export const convosApi = {
-  list: () => api.get("/api/conversations").then((r) => r.data),
-  get: (id) => api.get(`/api/conversations/${id}`).then((r) => r.data),
-  remove: (id) => api.delete(`/api/conversations/${id}`).then((r) => r.data),
-  listInvestigations: () =>
-    api.get("/api/conversations/investigations").then((r) => r.data),
-  getInvestigation: (id) =>
-    api.get(`/api/conversations/investigations/${id}`).then((r) => r.data),
+  list: () => data(api.get("/api/conversations")),
+  get: (id) => data(api.get(`/api/conversations/${encodeURIComponent(id)}`)),
+  remove: (id) => data(api.delete(`/api/conversations/${encodeURIComponent(id)}`)),
+  listInvestigations: () => data(api.get("/api/conversations/investigations")),
+  getInvestigation: (id) => data(api.get(`/api/conversations/investigations/${encodeURIComponent(id)}`)),
 };
 
 export default api;
