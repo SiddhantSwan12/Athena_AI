@@ -1,4 +1,4 @@
-"""What someone can do without an account: the public demo and a guest session."""
+"""Guest sessions, the shared library, and how passages are picked and quoted."""
 import asyncio
 
 import pytest
@@ -11,25 +11,6 @@ from services import lexical
 from services.retriever import SHARED_OWNER, rank_chunks
 
 TEXT = "Adults need 7-9 hours of sleep. Tea is a drink. " * 3
-
-
-def test_demo_finds_the_passage_and_the_sentence(client):
-    body = client.post("/api/demo/search", json={"question": "What is the wash sale rule?"}).json()
-    top = body["passages"][0]
-    assert top["title"] == "US Tax Basics for Individuals"
-    assert "within 30 days" in top["highlight"]
-    assert top["highlight"] in top["content"]
-    assert body["searched"] > len(body["passages"]) == 1  # the overlapping copy is dropped
-
-
-def test_demo_admits_when_it_has_no_answer(client):
-    body = client.post("/api/demo/search", json={"question": "Who won the 1998 football World Cup?"}).json()
-    assert body["passages"] == []
-
-
-@pytest.mark.parametrize("question", ["", "ab", "x" * 301])
-def test_demo_limits_the_question_length(client, question):
-    assert client.post("/api/demo/search", json={"question": question}).status_code == 422
 
 
 def test_best_sentence_needs_a_match():

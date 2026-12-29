@@ -103,7 +103,7 @@ export function useChat() {
 
   /**
    * Ask a question. `attachment` is {kind, value} or null.
-   * Resolves to the conversation id, or null when it failed or was stopped.
+   * Resolves to the conversation id, or null when it failed.
    */
   const send = useCallback(
     async ({ query, vertical, attachment = null }) => {
@@ -112,6 +112,7 @@ export function useChat() {
         id: uuidv4(),
         role: "user",
         content: query.trim() || DEFAULT_QUESTION[attachment?.kind],
+        vertical,
         timestamp: new Date().toISOString(),
         attachments: describeAttachment(attachment),
         request,
@@ -143,6 +144,7 @@ export function useChat() {
                   role: "assistant",
                   content: "",
                   vertical: meta.vertical,
+                  classified_vertical: meta.classified_vertical,
                   sources: meta.sources || [],
                   web_sources: meta.web_sources || [],
                   video: meta.video || null,
@@ -181,16 +183,10 @@ export function useChat() {
         setConversationId(final.conversation_id);
         return final.conversation_id;
       } catch (error) {
-        const stopped = error?.name === "AbortError" || abort.signal.aborted;
-        if (stopped && streamed) {
-          patch(answerId, () => ({ content: streamed, isStreaming: false, stopped: true }));
-        } else {
-          // Keep the question on screen, so that nothing has to be typed again.
-          setMessages((all) => all.filter((m) => m.id !== answerId));
-          patch(question.id, () => ({
-            error: stopped ? "Stopped before an answer arrived." : errorMessage(error),
-          }));
-        }
+        if (controller.current !== abort) return null; // another chat was opened
+        // Keep the question on screen, so that nothing has to be typed again.
+        setMessages((all) => all.filter((m) => m.id !== answerId));
+        patch(question.id, () => ({ error: errorMessage(error) }));
         return null;
       } finally {
         reveal.stop();
@@ -203,8 +199,6 @@ export function useChat() {
     },
     [conversationId, patch]
   );
-
-  const stop = useCallback(() => controller.current?.abort(), []);
 
   const leave = useCallback(() => {
     controller.current?.abort();
@@ -229,5 +223,5 @@ export function useChat() {
     [leave]
   );
 
-  return { messages, isLoading, progress, conversationId, send, stop, reset, hydrate };
+  return { messages, isLoading, progress, conversationId, send, reset, hydrate };
 }

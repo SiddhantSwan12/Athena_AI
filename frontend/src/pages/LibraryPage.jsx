@@ -1,166 +1,156 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
-import { CheckCircle2, FilePlus2, MessageSquareText, Trash2 } from "lucide-react";
+import { Trash2, FileText, Plus } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { motion } from "framer-motion";
 import { toast } from "sonner";
 
-import DocumentUploader from "../components/DocumentUploader";
-import AppShell from "../components/layout/AppShell";
-import { DomainTag } from "../components/ui/Brand";
+import TopBar from "../components/layout/TopBar";
 import ConfirmDialog from "../components/ui/ConfirmDialog";
+import LoadError from "../components/ui/LoadError";
 import { ingestApi } from "../lib/api";
-import { useConnection } from "../lib/ConnectionContext";
 import { errorMessage } from "../lib/errors";
-import { SAMPLE_QUESTIONS } from "../lib/samples";
-
-const passages = (n) => `${n} passage${n === 1 ? "" : "s"}`;
-const questionFor = (title) => SAMPLE_QUESTIONS[title] || `What are the main points of “${title}”?`;
-
-function Row({ document, onDelete }) {
-  return (
-    <li className="flex items-center gap-2 border-t border-border py-3 last:border-b" data-testid={`doc-card-${document.id}`}>
-      <div className="min-w-0 flex-1">
-        <p className="truncate font-medium" title={document.title}>{document.title}</p>
-        <p className="mt-0.5 flex flex-wrap gap-x-3 text-sm text-tertiary">
-          <DomainTag id={document.vertical} />
-          <span>{passages(document.chunks_count)}</span>
-          {document.created_at && <span>Added {new Date(document.created_at).toLocaleDateString()}</span>}
-        </p>
-      </div>
-      <Link to="/chat" state={{ draft: questionFor(document.title) }} className="btn btn-text !px-3" data-testid={`doc-ask-${document.id}`} aria-label={`Ask about ${document.title}`}>
-        <MessageSquareText className="h-4 w-4" />
-        <span className="hidden sm:inline">Ask about it</span>
-      </Link>
-      {onDelete && (
-        <button type="button" onClick={() => onDelete(document)} aria-label={`Delete ${document.title}`} className="icon-btn" data-testid={`doc-delete-${document.id}`}>
-          <Trash2 className="h-4 w-4" />
-        </button>
-      )}
-    </li>
-  );
-}
-
-function Added({ document, onAnother }) {
-  return (
-    <div className="flex flex-wrap items-center gap-4" data-testid="upload-done">
-      <CheckCircle2 className="h-6 w-6 shrink-0" style={{ color: "var(--good)" }} />
-      <p className="min-w-0 flex-1 basis-60">
-        <strong className="font-semibold">{document.title}</strong> is ready.{" "}
-        <span className="text-secondary">Athena split it into {passages(document.chunks_inserted)} it can quote.</span>
-      </p>
-      <div className="flex gap-2">
-        <Link to="/chat" state={{ draft: questionFor(document.title) }} className="btn btn-primary">Ask about it</Link>
-        <button type="button" onClick={onAnother} className="btn btn-quiet">Add another</button>
-      </div>
-    </div>
-  );
-}
+import { useConnection } from "../lib/ConnectionContext";
+import { ACCENT_MAP, VERTICAL_META, labelFor } from "../lib/VerticalContext";
 
 export default function LibraryPage() {
-  const { status } = useConnection();
-  const [params, setParams] = useSearchParams();
-  const adding = params.has("add");
-  const [own, setOwn] = useState(null);
-  const [shared, setShared] = useState([]);
+  const nav = useNavigate();
+  const [docs, setDocs] = useState([]);
+  const [loading, setLoading] = useState(true);
+
   const [failed, setFailed] = useState(false);
-  const [added, setAdded] = useState(null);
   const [doomed, setDoomed] = useState(null);
-  const [busy, setBusy] = useState(false);
+  const { usable } = useConnection();
 
-  const setAdding = (on) => {
-    setAdded(null);
-    setParams(on ? { add: "1" } : {}, { replace: true });
-  };
-
-  const load = useCallback(() => {
+  const fetchDocs = useCallback(() => {
+    setLoading(true);
     ingestApi
       .listDocuments()
-      .then((list) => {
-        setOwn(list);
-        setFailed(false);
-      })
-      .catch(() => setFailed(true));
-    ingestApi.listShared().then(setShared).catch(() => {});
+      .then((found) => { setDocs(found); setFailed(false); })
+      .catch(() => setFailed(true))
+      .finally(() => setLoading(false));
   }, []);
-  useEffect(load, [load, status]);
 
-  const remove = async () => {
-    setBusy(true);
+  // Also when the server comes back.
+  useEffect(() => {
+    if (usable) fetchDocs();
+  }, [fetchDocs, usable]);
+
+  const onDelete = async () => {
+    const { id } = doomed;
+    setDoomed(null);
     try {
-      await ingestApi.deleteDocument(doomed.id);
-      setOwn((list) => list.filter((d) => d.id !== doomed.id));
-      setDoomed(null);
+      await ingestApi.deleteDocument(id);
+      toast.success("Document removed");
+      setDocs((prev) => prev.filter((d) => d.id !== id));
     } catch (error) {
-      toast.error(errorMessage(error, "The document couldn't be deleted."));
-    } finally {
-      setBusy(false);
+      toast.error(errorMessage(error, "Couldn't delete document"));
     }
   };
 
+  const grouped = docs.reduce((acc, d) => { (acc[d.vertical] = acc[d.vertical] || []).push(d); return acc; }, {});
+
   return (
-    <AppShell title="Library" testid="library-page">
-      <div className="flex-1 overflow-y-auto px-4 sm:px-8">
-        <div className="mx-auto max-w-3xl py-8 sm:py-12">
-          <div className="flex flex-wrap items-end justify-between gap-4">
+    <div className="min-h-screen flex flex-col bg-void text-primary">
+      <TopBar showSwitcher={false} />
+      <main className="flex-1 overflow-y-auto" data-testid="library-page">
+        <div className="max-w-4xl mx-auto px-6 sm:px-10 py-14">
+          <div className="flex items-end justify-between flex-wrap gap-4">
             <div>
-              <h1 className="text-3xl font-bold tracking-tight">Library</h1>
-              <p className="mt-2 text-secondary">What Athena may quote in your answers. Only you can see what you add.</p>
+              <p className="text-[10px] font-mono uppercase tracking-[0.2em] text-tertiary">Athena · Library</p>
+              <h1 className="mt-2 font-display font-bold text-4xl text-primary tracking-tight">Documents</h1>
+              <p className="mt-2 text-sm text-secondary">
+                Your indexed knowledge base · {docs.length} document{docs.length === 1 ? "" : "s"}
+              </p>
             </div>
-            {!adding && (
-              <button type="button" onClick={() => setAdding(true)} className="btn btn-primary" data-testid="library-add-btn">
-                <FilePlus2 className="h-4 w-4" /> Add a document
-              </button>
-            )}
+            <button
+              onClick={() => nav("/upload")}
+              data-testid="library-add-btn"
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-finance hover:bg-[#5254CC] text-white font-medium text-xs transition-all hover:-translate-y-0.5 shadow-glow-finance"
+            >
+              <Plus className="w-3.5 h-3.5" /> Index document
+            </button>
           </div>
 
-          {adding && (
-            <section aria-label="Add a document" className="mt-6 rounded-xl border border-border bg-surface p-5 sm:p-6">
-              {added ? (
-                <Added document={added} onAnother={() => setAdded(null)} />
-              ) : (
-                <DocumentUploader
-                  onCancel={() => setAdding(false)}
-                  onAdded={(document) => {
-                    setAdded(document);
-                    load();
-                  }}
-                />
+          {loading ? (
+            <div className="mt-12 grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {[...Array(4)].map((_, i) => (
+                <div key={i} className="h-20 rounded-xl bg-surface/50 animate-pulse" />
+              ))}
+            </div>
+          ) : docs.length === 0 && failed ? (
+            <LoadError onRetry={fetchDocs} className="mt-16 text-center py-16 rounded-2xl bg-surface/50 border border-border">
+              Couldn&apos;t load your documents.
+            </LoadError>
+          ) : docs.length === 0 ? (
+            <div className="mt-16 text-center py-16 rounded-2xl bg-surface/50 border border-border">
+              <FileText className="w-9 h-9 text-tertiary mx-auto mb-4" />
+              <p className="text-secondary font-medium text-sm">Your library is empty</p>
+              <p className="text-[11px] text-tertiary mt-1.5 font-mono">Upload a PDF or paste text to get started.</p>
+              <button
+                onClick={() => nav("/upload")}
+                className="mt-6 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-surface hover:bg-border border border-border text-xs font-medium transition-all"
+                data-testid="library-empty-upload-btn"
+              >
+                Upload your first <Plus className="w-3 h-3" />
+              </button>
+            </div>
+          ) : (
+            <div className="mt-10 space-y-10">
+              {Object.keys(VERTICAL_META).map((v) =>
+                grouped[v]?.length ? (
+                  <section key={v}>
+                    <div className="flex items-center gap-3 mb-4">
+                      <span
+                        className="text-[10px] uppercase tracking-[0.22em] font-mono"
+                        style={{ color: ACCENT_MAP[v].accent }}
+                      >
+                        {labelFor(v)} · {grouped[v].length}
+                      </span>
+                      <div className="flex-1 h-px bg-border" />
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {grouped[v].map((d, i) => (
+                        <motion.div
+                          key={d.id}
+                          initial={{ opacity: 0, y: 12 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={{ duration: 0.35, delay: Math.min(i * 0.04, 0.2) }}
+                          data-testid={`doc-card-${d.id}`}
+                          className="p-4 rounded-xl bg-surface border border-border flex items-start justify-between gap-3 group transition-all hover:bg-surface/70"
+                          style={{ borderLeft: `2px solid ${ACCENT_MAP[v].accent}` }}
+                        >
+                          <div className="min-w-0">
+                            <p className="font-medium text-primary text-sm truncate">{d.title}</p>
+                            <p className="text-[11px] text-tertiary mt-1 font-mono">
+                              {d.chunks_count} chunks · {new Date(d.created_at).toLocaleDateString()}
+                            </p>
+                          </div>
+                          <button
+                            onClick={() => setDoomed(d)}
+                            data-testid={`doc-delete-${d.id}`}
+                            className="p-2 rounded-lg text-tertiary hover:text-red-400 hover:bg-void/60 transition-all md:opacity-0 group-hover:opacity-100 focus:opacity-100"
+                            aria-label={`Delete ${d.title}`}
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </motion.div>
+                      ))}
+                    </div>
+                  </section>
+                ) : null
               )}
-            </section>
-          )}
-
-          <section className="mt-10">
-            <h2 className="mb-3 text-lg font-bold">Your documents</h2>
-            {own ? (
-              own.length ? (
-                <ul>{own.map((d) => <Row key={d.id} document={d} onDelete={setDoomed} />)}</ul>
-              ) : (
-                <p className="rounded-xl border border-dashed border-muted px-5 py-8 text-center text-secondary">
-                  Nothing here yet. Add a report, your notes or a chapter, then ask about it.
-                </p>
-              )
-            ) : (
-              <p className="text-secondary">{failed ? "Your documents can't be loaded right now." : "Loading your documents"}</p>
-            )}
-          </section>
-
-          {shared.length > 0 && (
-            <section className="mt-10">
-              <h2 className="text-lg font-bold">Sample library</h2>
-              <p className="mb-3 mt-1 text-sm text-secondary">Everyone can ask about these.</p>
-              <ul>{shared.map((d) => <Row key={d.id} document={d} />)}</ul>
-            </section>
+            </div>
           )}
         </div>
-      </div>
+      </main>
       <ConfirmDialog
-        item={doomed}
+        open={Boolean(doomed)}
         title="Delete this document?"
-        body={`“${doomed?.title}” will be removed for good, and Athena will stop quoting it. Answers you already have stay as they are.`}
-        action="Delete document"
-        busy={busy}
-        onConfirm={remove}
+        body={`“${doomed?.title}” will be removed, and answers will no longer draw on it.`}
+        action="Delete"
+        onConfirm={onDelete}
         onClose={() => setDoomed(null)}
       />
-    </AppShell>
+    </div>
   );
 }

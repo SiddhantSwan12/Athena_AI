@@ -31,7 +31,6 @@ with TestClient(server.app, raise_server_exceptions=False, root_path="/_/backend
         "health": c.get("/api/health"),
         "login": c.post("/api/auth/login", json={"email": "a@example.com", "password": "x"}),
         "forged": c.get("/api/conversations", headers={"Authorization": f"Bearer {forged}"}),
-        "demo": c.post("/api/demo/search", json={"question": "How many hours should adults sleep?"}),
     }
 print("RESULT" + json.dumps({k: [r.status_code, r.json()] for k, r in calls.items()}))
 """
@@ -83,7 +82,6 @@ def test_bad_settings_are_named_and_block_the_api(results, case, missing):
     status, health = result["health"]
     assert (status, health["problem"], health["missing_settings"]) == (503, "not_configured", missing)
     assert result["login"][0] == result["forged"][0] == 503
-    assert result["demo"][0] == 200
 
 
 def test_an_unreachable_database_leaves_the_rest_running(results):
@@ -94,7 +92,6 @@ def test_an_unreachable_database_leaves_the_rest_running(results):
     assert result["login"][0] == 503
     assert "database is unavailable" in result["login"][1]["detail"]
     assert result["forged"][0] == 401
-    assert result["demo"][1]["passages"]
 
 
 def test_a_vanished_atlas_address_is_recognised():

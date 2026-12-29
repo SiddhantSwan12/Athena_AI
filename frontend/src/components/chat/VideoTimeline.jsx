@@ -1,12 +1,26 @@
-import { ChevronDown, ExternalLink, Eye, Scale } from "lucide-react";
+import {
+  AlertTriangle,
+  ChevronDown,
+  CheckCircle2,
+  CircleHelp,
+  Eye,
+  ExternalLink,
+  Scale,
+  XCircle,
+} from "lucide-react";
 import { useMemo, useState } from "react";
 
 import {
   YOUTUBE_SEEK_EVENT,
   youtubeUrlAtTime,
 } from "../../lib/youtube";
-import { tint, verdictOf } from "../../lib/status";
 
+const VERDICT_META = {
+  supported: { color: "#22C55E", icon: CheckCircle2 },
+  contradicted: { color: "#EF4444", icon: XCircle },
+  misleading: { color: "#F59E0B", icon: AlertTriangle },
+  unverified: { color: "#94A3B8", icon: CircleHelp },
+};
 const FILTERS = [
   { id: "all", label: "All" },
   { id: "moment", label: "Observations" },
@@ -17,7 +31,7 @@ const FILTERS = [
 export default function VideoTimeline({
   timeline = [],
   videoId,
-  accent = "rgb(var(--c-brand))",
+  accent,
   credibility,
 }) {
   const [filter, setFilter] = useState("all");
@@ -41,14 +55,14 @@ export default function VideoTimeline({
 
   return (
     <section
-      className="w-full min-w-0 rounded-xl border border-border bg-surface p-4"
+      className="w-full min-w-0 rounded-lg border border-border bg-surface/60 p-2.5 sm:p-3"
       aria-label="Video investigation timeline"
       data-testid="video-timeline"
     >
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold">
+        <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-tertiary">
           Investigation timeline
-        </h3>
+        </div>
         <div
           className="max-w-full overflow-x-auto rounded-md border border-border p-0.5"
           role="group"
@@ -60,10 +74,10 @@ export default function VideoTimeline({
               type="button"
               onClick={() => setFilter(option.id)}
               aria-pressed={filter === option.id}
-              className="min-h-[2rem] whitespace-nowrap rounded px-2 py-1  text-xs text-tertiary transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1"
+              className="min-h-7 whitespace-nowrap rounded px-2 py-1 font-mono text-[9px] uppercase text-tertiary transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1"
               style={
                 filter === option.id
-                  ? { color: accent, background: tint(accent, 7) }
+                  ? { color: accent, background: `${accent}12` }
                   : {}
               }
             >
@@ -83,7 +97,7 @@ export default function VideoTimeline({
               {credibility.label}
             </span>
             {credibility.alignment_score !== null && (
-              <span className="text-xs text-tertiary">
+              <span className="font-mono text-[10px] text-tertiary">
                 {credibility.alignment_score}% evidence alignment
               </span>
             )}
@@ -91,7 +105,7 @@ export default function VideoTimeline({
           <p className="mt-1 text-xs leading-relaxed text-secondary">
             {credibility.summary}
           </p>
-          <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1  text-xs text-tertiary">
+          <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 font-mono text-[9px] text-tertiary">
             <span>{credibility.counts?.supported || 0} supported</span>
             <span>{credibility.counts?.contradicted || 0} contradicted</span>
             <span>{credibility.counts?.misleading || 0} missing context</span>
@@ -102,13 +116,13 @@ export default function VideoTimeline({
       <ol className="relative space-y-0">
         {filteredTimeline.map((item, index) => {
           const isClaim = item.type === "claim";
-          const verdict = verdictOf(item.verdict);
+          const verdict = VERDICT_META[item.verdict] || VERDICT_META.unverified;
           const Icon = isClaim ? verdict.icon : Eye;
           const color = isClaim ? verdict.color : accent;
           return (
             <li
               key={item.id}
-              className="relative grid min-w-0 grid-cols-[3.4rem_18px_minmax(0,1fr)] gap-1.5 pb-4 last:pb-0  sm:gap-2"
+              className="relative grid min-w-0 grid-cols-[42px_16px_minmax(0,1fr)] gap-1.5 pb-4 last:pb-0 sm:grid-cols-[48px_18px_minmax(0,1fr)] sm:gap-2"
               data-testid={`timeline-item-${index}`}
               aria-label={`${item.type} at ${item.timestamp}: ${item.title}`}
             >
@@ -126,7 +140,7 @@ export default function VideoTimeline({
                     })
                   )
                 }
-                className="min-h-7 self-start rounded border border-border px-1 py-1  text-xs text-tertiary transition-colors hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 sm:px-1.5 "
+                className="min-h-7 self-start rounded border border-border px-1 py-1 font-mono text-[9px] text-tertiary transition-colors hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 sm:px-1.5 sm:text-[10px]"
                 aria-label={`Open video at ${item.timestamp}`}
               >
                 {item.timestamp}
@@ -148,7 +162,7 @@ export default function VideoTimeline({
                     {item.title}
                   </span>
                   <span
-                    className="text-xs "
+                    className="font-mono text-[9px] uppercase"
                     style={{ color }}
                   >
                     {isClaim ? item.verdict : "observation"}
@@ -168,7 +182,7 @@ export default function VideoTimeline({
                       }
                       aria-expanded={expandedClaim === item.id}
                       aria-controls={`evidence-${item.id}`}
-                      className="inline-flex min-h-7 items-center gap-1.5  text-xs text-tertiary transition-colors hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1"
+                      className="inline-flex min-h-7 items-center gap-1.5 font-mono text-[10px] text-tertiary transition-colors hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1"
                     >
                       {item.evidence?.length || 0} evidence source
                       {item.evidence?.length === 1 ? "" : "s"}
@@ -189,10 +203,10 @@ export default function VideoTimeline({
                             const body = (
                               <>
                                 <span className="min-w-0 flex-1">
-                                  <span className="block truncate text-xs text-primary">
+                                  <span className="block truncate text-[11px] text-primary">
                                     {source.title}
                                   </span>
-                                  <span className="text-xs text-tertiary">
+                                  <span className="font-mono text-[9px] text-tertiary">
                                     {source.quality_label} ·{" "}
                                     {Math.round(source.quality_score * 100)}% quality
                                   </span>
@@ -222,7 +236,7 @@ export default function VideoTimeline({
                             );
                           })
                         ) : (
-                          <p className="text-xs text-tertiary">
+                          <p className="text-[10px] text-tertiary">
                             No independent evidence was available.
                           </p>
                         )}
@@ -241,7 +255,7 @@ export default function VideoTimeline({
         </p>
       )}
       {credibility?.disclaimer && (
-        <p className="mt-3 border-t border-border pt-2 text-xs leading-relaxed text-tertiary">
+        <p className="mt-3 border-t border-border pt-2 text-[9px] leading-relaxed text-tertiary">
           {credibility.disclaimer}
         </p>
       )}

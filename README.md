@@ -6,11 +6,11 @@ A question-answering app that cites its sources. Upload documents, ask a questio
 
 **Live demo:** https://atheenaai.vercel.app
 
-![The front page: a real search of the sample library, with the matching sentence marked](docs/landing.jpg)
+![The front page: “She reads your library, and answers like a scholar”, beside a demo terminal](docs/landing.jpg)
 
-The search on the front page is real and needs no account. **Try it as a guest** opens the full app without any details; a guest's chats and files are deleted after 24 hours.
+**Try as a guest** opens the full app without any details; a guest's chats and files are deleted after 24 hours. The terminal on the front page is a preview with prepared answers.
 
-![A chat: the answer on the left, its sources beside it with the line to check marked](docs/chat.jpg)
+![A chat: the answer, with the passages it came from listed below it](docs/chat.jpg)
 
 *The answer model is switched off in this screenshot, so Athena quotes its sources and says so.*
 
@@ -30,8 +30,8 @@ flowchart LR
 
 | Layer | Choice |
 | --- | --- |
-| Frontend | React 18, Tailwind, server-sent events |
-| API | FastAPI, 22 endpoints, JWT sign-in |
+| Frontend | React 18, Tailwind, GSAP and Framer Motion, server-sent events |
+| API | FastAPI, 21 endpoints, JWT sign-in |
 | Data | MongoDB (async PyMongo) |
 | Models | Claude for answers, Gemini for embeddings and vision, a small OpenAI model for routing |
 
@@ -48,7 +48,7 @@ flowchart LR
 
 **Rate limits live in the database.** Serverless instances share no memory, so a counter in process memory gives an attacker a new allowance on each instance. Emails and IP addresses are stored only as keyed hashes.
 
-**A broken server explains itself.** The live demo once went down because its database address had stopped existing, and the driver raised that error while the API was being imported, so every request failed the same opaque way. Now the API starts regardless. `/api/health` answers 503 with the kind of problem, never the address or a secret, and the app turns it into a sentence, keeps the reader's question, and reconnects by itself. The front-page search needs no database, so it keeps working. [`test_setup.py`](backend/tests/test_setup.py) starts the API in each broken state.
+**A broken server explains itself.** The live demo once went down because its database address had stopped existing, and the driver raised that error while the API was being imported, so every request failed the same opaque way. Now the API starts regardless. `/api/health` answers 503 with the kind of problem, never the address or a secret, and the app turns it into a sentence, keeps the reader's question, and reconnects by itself. [`test_setup.py`](backend/tests/test_setup.py) starts the API in each broken state.
 
 **Model names are configuration.** Providers retire models on a schedule. Athena tries each model in `ANTHROPIC_MODELS` in turn, and if none answers it quotes the best sources and says that it did.
 
@@ -123,7 +123,7 @@ cd backend && pytest              # no keys, services or network needed
 cd frontend && npm test
 ```
 
-The backend suite covers tenant isolation, sign-in, guests, broken setups, rate limits, uploads, retrieval, model failures and the investigation pipeline. The frontend suite covers citations, stopping and retrying a question, connection problems and the report panels. `tests/test_athena_backend.py` runs against a live server when `ATHENA_LIVE_URL` is set; CI does that with a real MongoDB.
+The backend suite covers tenant isolation, sign-in, guests, broken setups, rate limits, uploads, retrieval, model failures and the investigation pipeline. The frontend suite covers asking and retrying a question, connection problems, the phone menu, diagram safety and the report panels. `tests/test_athena_backend.py` runs against a live server when `ATHENA_LIVE_URL` is set; CI does that with a real MongoDB.
 
 ## Known limits
 

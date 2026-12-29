@@ -49,10 +49,6 @@ export const healthApi = {
   check: () => data(api.get("/api/health", { timeout: 20_000, validateStatus: (s) => s === 200 || s === 503 })),
 };
 
-export const demoApi = {
-  search: (question) => data(api.post("/api/demo/search", { question }, { timeout: 15_000 })),
-};
-
 export const speechApi = {
   realtimeToken: () => data(api.post("/api/speech/realtime-token")),
 };
@@ -161,7 +157,6 @@ export const ingestApi = {
   },
   uploadText: (body) => data(api.post("/api/ingest/text", body, { timeout: 120_000 })),
   listDocuments: () => data(api.get("/api/ingest/documents")),
-  listShared: () => data(api.get("/api/ingest/documents/shared")),
   deleteDocument: (id) => data(api.delete(`/api/ingest/documents/${id}`)),
 };
 

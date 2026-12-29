@@ -30,7 +30,7 @@ test("invalid diagrams stay contained and do not render Mermaid error SVGs", asy
     );
   });
 
-  expect(host.textContent).toContain("This diagram couldn't be drawn");
+  expect(host.textContent).toContain("Diagram preview unavailable");
   expect(mermaid.render).not.toHaveBeenCalled();
   expect(document.body.querySelectorAll('[aria-hidden="true"]')).toHaveLength(0);
 

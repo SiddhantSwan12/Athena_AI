@@ -1,120 +1,164 @@
-import { useEffect, useState } from "react";
-import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
-import { Eye, EyeOff, Loader2 } from "lucide-react";
+import { useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import { motion } from "framer-motion";
+import { Loader2, Mail, Lock, User, ArrowRight } from "lucide-react";
+import { toast } from "sonner";
 
-import { Brand, ThemeToggle } from "../components/ui/Brand";
-import ConnectionNotice from "../components/ui/ConnectionNotice";
-import GuestButton from "../components/ui/GuestButton";
 import { useAuth } from "../hooks/useAuth";
 import { errorMessage } from "../lib/errors";
-
-function Field({ label, hint, testid, ...input }) {
-  return (
-    <label className="block text-sm font-medium">
-      {label}
-      <input className="field mt-1.5 font-normal" data-testid={testid} required {...input} />
-      {hint && <span className="mt-1.5 block font-normal text-tertiary">{hint}</span>}
-    </label>
-  );
-}
-
-function PasswordField({ hint, ...props }) {
-  const [visible, setVisible] = useState(false);
-  const label = visible ? "Hide password" : "Show password";
-  return (
-    <div className="relative">
-      <Field label="Password" type={visible ? "text" : "password"} hint={hint} {...props} style={{ paddingRight: "2.75rem" }} />
-      <button
-        type="button"
-        onClick={() => setVisible((v) => !v)}
-        aria-label={label}
-        title={label}
-        className="absolute right-0 top-[1.6rem] flex h-[2.9rem] w-11 items-center justify-center text-tertiary hover:text-primary sm:h-[2.65rem]"
-      >
-        {visible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-      </button>
-    </div>
-  );
-}
+import ConnectionNotice from "../components/ui/ConnectionNotice";
+import GuestButton from "../components/ui/GuestButton";
 
 export default function AuthPage({ mode = "login" }) {
   const isLogin = mode === "login";
-  const { user, login, signup } = useAuth();
-  const navigate = useNavigate();
-  const { state } = useLocation();
-  const from = state?.from ? `${state.from.pathname}${state.from.search || ""}` : "/chat";
-  const [form, setForm] = useState({ name: "", email: "", password: "" });
+  const { login, signup } = useAuth();
+  const nav = useNavigate();
+  const loc = useLocation();
+  const from = loc.state?.from?.pathname || "/chat";
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [form, setForm] = useState({ name: "", email: "", password: "" });
 
-  useEffect(() => {
-    setError("");
-    document.title = `${isLogin ? "Sign in" : "Create an account"} · Athena`;
-  }, [isLogin]);
-
-  // A guest may still come here to get an account of their own.
-  if (user && !user.guest && !busy) return <Navigate to={from} replace />;
-
-  const set = (name) => (event) => setForm((f) => ({ ...f, [name]: event.target.value }));
-  const submit = async (event) => {
-    event.preventDefault();
+  const submit = async (e) => {
+    e.preventDefault();
     if (busy) return;
     setBusy(true);
-    setError("");
     try {
-      if (isLogin) await login({ email: form.email.trim(), password: form.password });
-      else await signup({ name: form.name.trim(), email: form.email.trim(), password: form.password });
-      navigate(from, { replace: true });
-    } catch (problem) {
-      setError(errorMessage(problem));
+      if (isLogin) {
+        await login({ email: form.email, password: form.password });
+        toast.success("Welcome back!");
+      } else {
+        await signup(form);
+        toast.success("Account created — welcome to Athena.ai");
+      }
+      nav(from, { replace: true });
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
       setBusy(false);
     }
   };
 
   return (
-    <div className="flex min-h-[100dvh] flex-col">
-      <header className="flex items-center justify-between px-4 py-3 sm:px-8">
-        <Brand />
-        <ThemeToggle />
-      </header>
-      <ConnectionNotice className="border-y" />
-      <main className="mx-auto w-full max-w-sm flex-1 px-4 py-10 sm:py-16">
-        <h1 className="text-3xl font-bold tracking-tight">{isLogin ? "Sign in" : "Create an account"}</h1>
-        <p className="mt-2 text-secondary">
-          {isLogin ? "Your documents and chats are where you left them." : "Your documents stay private to you."}
-        </p>
-        <form onSubmit={submit} className="mt-8 space-y-4" data-testid={`${mode}-form`}>
-          {!isLogin && (
-            <Field label="Name" value={form.name} onChange={set("name")} autoComplete="name" maxLength={80} testid="signup-name" />
-          )}
-          <Field label="Email" type="email" value={form.email} onChange={set("email")} autoComplete="email" testid={`${mode}-email`} />
-          <PasswordField
-            value={form.password}
-            onChange={set("password")}
-            testid={`${mode}-password`}
-            hint={isLogin ? undefined : "At least 10 characters"}
-            minLength={isLogin ? undefined : 10}
-            autoComplete={isLogin ? "current-password" : "new-password"}
-          />
-          {error && <p role="alert" className="text-sm" style={{ color: "var(--bad)" }} data-testid="auth-error">{error}</p>}
-          <button type="submit" disabled={busy} className="btn btn-primary w-full" data-testid={`${mode}-submit-btn`}>
-            {busy && <Loader2 className="h-4 w-4 animate-spin" />}
-            {isLogin ? "Sign in" : "Create account"}
-          </button>
-        </form>
-        <p className="mt-6 text-sm text-secondary">
-          {isLogin ? "New here? " : "Already have an account? "}
-          <Link to={isLogin ? "/signup" : "/login"} state={state} className="link" data-testid="auth-switch-link">
-            {isLogin ? "Create an account" : "Sign in"}
-          </Link>
-        </p>
-        {!user && (
-          <div className="mt-8 border-t border-border pt-6">
-            <p className="text-sm text-secondary">Just looking? A guest session needs no details and is deleted after 24 hours.</p>
-            <GuestButton to={from} className="btn btn-quiet mt-3 w-full" />
-          </div>
-        )}
-      </main>
+    <div className="min-h-screen bg-void text-primary relative overflow-hidden flex items-center justify-center px-6">
+      <div className="absolute inset-0 grid-bg pointer-events-none" />
+      <div
+        aria-hidden
+        className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[640px] h-[640px] rounded-full pointer-events-none"
+        style={{ background: "radial-gradient(ellipse at center, #6366F112 0%, transparent 70%)", filter: "blur(40px)" }}
+      />
+
+      <Link to="/" className="absolute top-6 left-6 z-10 flex items-center gap-2 hover:opacity-80 transition-opacity">
+        <span className="font-display font-bold text-base tracking-tight">Athena<span className="text-tertiary">.ai</span></span>
+      </Link>
+
+      <motion.div
+        initial={{ opacity: 0, y: 16 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.45 }}
+        className="relative z-10 w-full max-w-md py-20"
+      >
+        <ConnectionNotice className="border rounded-2xl mb-4" />
+        <div className="bg-surface border border-border rounded-2xl p-8 sm:p-10">
+          <h1 className="font-display font-bold text-3xl text-primary tracking-tight">
+            {isLogin ? "Welcome back" : "Create account"}
+          </h1>
+          <p className="mt-2 text-sm text-secondary leading-relaxed">
+            {isLogin
+              ? "Sign in to access your documents and conversations."
+              : "Start building your private multi-domain knowledge base."}
+          </p>
+
+          <form onSubmit={submit} className="mt-8 space-y-3" data-testid={`${mode}-form`}>
+            {!isLogin && (
+              <Field
+                icon={<User className="w-4 h-4" />}
+                placeholder="Your name"
+                value={form.name}
+                onChange={(v) => setForm({ ...form, name: v })}
+                testid="signup-name"
+                required
+              />
+            )}
+            <Field
+              icon={<Mail className="w-4 h-4" />}
+              type="email"
+              placeholder="you@email.com"
+              value={form.email}
+              onChange={(v) => setForm({ ...form, email: v })}
+              testid={`${mode}-email`}
+              required
+              autoComplete="email"
+            />
+            <Field
+              icon={<Lock className="w-4 h-4" />}
+              type="password"
+              placeholder={isLogin ? "Password" : "Password (at least 10 characters)"}
+              value={form.password}
+              onChange={(v) => setForm({ ...form, password: v })}
+              testid={`${mode}-password`}
+              required
+              autoComplete={isLogin ? "current-password" : "new-password"}
+              minLength={isLogin ? undefined : 10}
+            />
+
+            <button
+              type="submit"
+              disabled={busy}
+              data-testid={`${mode}-submit-btn`}
+              className="mt-2 w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-finance hover:bg-[#5254CC] text-white font-medium text-sm transition-all duration-200 disabled:opacity-60 disabled:cursor-not-allowed shadow-glow-finance"
+            >
+              {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <ArrowRight className="w-4 h-4" />}
+              {isLogin ? "Sign in" : "Create account"}
+            </button>
+          </form>
+
+          <GuestButton
+            to={from}
+            className="mt-3 w-full px-5 py-3 rounded-xl border border-border hover:border-muted text-secondary hover:text-primary font-medium text-sm transition-colors"
+          >
+            Continue as a guest
+          </GuestButton>
+          <p className="mt-2 text-center text-[11px] font-mono text-tertiary">
+            no details needed · guest chats and files are deleted after 24 hours
+          </p>
+
+          <p className="text-sm text-secondary mt-6 text-center">
+            {isLogin ? (
+              <>
+                New to Athena?{" "}
+                <Link to="/signup" className="text-primary font-medium hover:underline" data-testid="auth-switch-link">
+                  Create an account
+                </Link>
+              </>
+            ) : (
+              <>
+                Already have an account?{" "}
+                <Link to="/login" className="text-primary font-medium hover:underline" data-testid="auth-switch-link">
+                  Sign in
+                </Link>
+              </>
+            )}
+          </p>
+        </div>
+      </motion.div>
     </div>
+  );
+}
+
+function Field({ icon, value, onChange, type = "text", placeholder, testid, ...rest }) {
+  return (
+    <label className="flex items-center gap-3 px-4 py-3 rounded-xl bg-void border border-border focus-within:border-muted transition-colors">
+      <span className="text-tertiary">{icon}</span>
+      <input
+        data-testid={testid}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        type={type}
+        placeholder={placeholder}
+        aria-label={placeholder}
+        className="flex-1 bg-transparent outline-none text-sm text-primary placeholder:text-tertiary"
+        {...rest}
+      />
+    </label>
   );
 }

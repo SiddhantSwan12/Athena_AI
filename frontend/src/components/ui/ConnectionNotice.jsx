@@ -12,7 +12,7 @@ const NOTICES = {
     body: "It sleeps when nobody is using it. This takes a few seconds.",
   },
   offline: { title: "You're offline", body: "Athena will reconnect when your network is back." },
-  unreachable: { title: "Athena's server isn't answering", body: "What you've typed is kept." },
+  unreachable: { title: "Athena's server isn't answering", body: "It will reconnect by itself." },
   not_configured: {
     title: "This server isn't fully set up",
     body: "Its owner needs to add the missing settings before anyone can sign in.",
@@ -23,30 +23,32 @@ const NOTICES = {
 };
 
 /** Says what is wrong with the connection. Renders nothing while all is well. */
-export default function ConnectionNotice({ className = "" }) {
+export default function ConnectionNotice({ className = "border-b" }) {
   const { status, problem, checking, retry } = useConnection();
   const notice = NOTICES[status === "degraded" ? problem || "no_response" : status];
   if (!notice) return null;
   const waking = status === "waking";
+  const Icon = waking ? Loader2 : CloudOff;
   return (
     <div
       role="status"
       data-testid="connection-notice"
       data-status={status}
-      className={`flex flex-wrap items-center gap-x-4 gap-y-2 border-border bg-paper px-4 py-2.5 text-sm ${className}`}
+      className={`relative z-10 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-education/30 bg-paper px-5 sm:px-6 py-2.5 text-xs ${className}`}
     >
-      {waking ? (
-        <Loader2 className="h-4 w-4 shrink-0 animate-spin text-brand" />
-      ) : (
-        <CloudOff className="h-4 w-4 shrink-0" style={{ color: "var(--warn)" }} />
-      )}
-      <p className="min-w-0 flex-1 basis-56">
-        <strong className="font-semibold">{notice.title}.</strong>{" "}
-        <span className="text-secondary">{notice.body}</span>
+      <Icon className={`w-3.5 h-3.5 shrink-0 text-education ${waking ? "animate-spin" : ""}`} />
+      <p className="flex-1 min-w-0 basis-52 leading-relaxed text-secondary">
+        <span className="font-medium text-primary">{notice.title}.</span> {notice.body}
       </p>
       {!waking && (
-        <button type="button" onClick={retry} disabled={checking} className="link disabled:opacity-60" data-testid="connection-retry">
-          {checking ? "Checking…" : "Check again"}
+        <button
+          type="button"
+          onClick={retry}
+          disabled={checking}
+          data-testid="connection-retry"
+          className="font-mono text-[11px] text-primary link-line disabled:opacity-60"
+        >
+          {checking ? "checking…" : "check again"}
         </button>
       )}
     </div>

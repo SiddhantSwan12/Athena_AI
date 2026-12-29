@@ -1,54 +1,55 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 
-const ThemeCtx = createContext({ theme: "light", brand: "#0e5a71", toggle: () => {} });
-const KEY = "athena_theme";
-const TRANSITION_MS = 340;
-// For code that needs a real colour value, such as exported diagrams.
-const BRAND = { light: "#0e5a71", dark: "#74c8de" };
-
-const systemQuery = () => window.matchMedia?.("(prefers-color-scheme: dark)");
-
-function stored() {
-  try {
-    const value = localStorage.getItem(KEY);
-    return value === "light" || value === "dark" ? value : null;
-  } catch {
-    return null;
-  }
-}
+const ThemeCtx = createContext({ theme: "dark", toggle: () => {} });
+const THEME_TRANSITION_MS = 420;
 
 export function ThemeProvider({ children }) {
-  const [choice, setChoice] = useState(stored);
-  const [system, setSystem] = useState(() => (systemQuery()?.matches ? "dark" : "light"));
-  const theme = choice || system;
-
-  // Follow the device until the reader picks a theme.
-  useEffect(() => {
-    const query = systemQuery();
-    const onChange = (event) => setSystem(event.matches ? "dark" : "light");
-    query?.addEventListener?.("change", onChange);
-    return () => query?.removeEventListener?.("change", onChange);
-  }, []);
+  const transitionTimer = useRef(null);
+  const [theme, setTheme] = useState(() => {
+    try {
+      const s = localStorage.getItem("athena_theme");
+      if (s === "light" || s === "dark") return s;
+    } catch {}
+    return "dark";
+  });
 
   useEffect(() => {
-    document.documentElement.classList.toggle("dark", theme === "dark");
+    document.documentElement.classList.toggle("light", theme === "light");
+    try { localStorage.setItem("athena_theme", theme); } catch {}
   }, [theme]);
+
+  useEffect(
+    () => () => {
+      if (transitionTimer.current) window.clearTimeout(transitionTimer.current);
+    },
+    []
+  );
 
   const toggle = useCallback(() => {
     const root = document.documentElement;
-    const next = theme === "dark" ? "light" : "dark";
     root.classList.add("theme-transitioning");
-    window.setTimeout(() => root.classList.remove("theme-transitioning"), TRANSITION_MS);
-    setChoice(next);
-    try {
-      localStorage.setItem(KEY, next);
-    } catch {
-      // Private browsing: the choice lasts until the page is closed.
-    }
-  }, [theme]);
 
-  const value = useMemo(() => ({ theme, brand: BRAND[theme], toggle }), [theme, toggle]);
-  return <ThemeCtx.Provider value={value}>{children}</ThemeCtx.Provider>;
+    if (transitionTimer.current) window.clearTimeout(transitionTimer.current);
+    setTheme((t) => (t === "dark" ? "light" : "dark"));
+
+    transitionTimer.current = window.setTimeout(() => {
+      root.classList.remove("theme-transitioning");
+      transitionTimer.current = null;
+    }, THEME_TRANSITION_MS);
+  }, []);
+
+  return (
+    <ThemeCtx.Provider value={{ theme, toggle }}>
+      {children}
+    </ThemeCtx.Provider>
+  );
 }
 
 export const useTheme = () => useContext(ThemeCtx);

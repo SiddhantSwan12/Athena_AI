@@ -20,7 +20,7 @@ def login(client, email="alice@example.com", password=PASSWORD, **kwargs):
 
 def test_every_route_except_the_public_ones_needs_a_token(client):
     public = {
-        "/", "/api/health", "/api/demo/search",
+        "/", "/api/health",
         "/api/auth/login", "/api/auth/signup", "/api/auth/guest",
     }
     checked = 0

@@ -51,26 +51,6 @@ test("a failed question stays, says why, and can be sent again", async () => {
   unmount();
 });
 
-const untilStopped = (text) => (_payload, handlers, _attachment, signal) =>
-  new Promise((_resolve, reject) => {
-    handlers.onMeta({ sources: [] });
-    if (text) handlers.onToken({ text });
-    signal.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
-  });
-
-test("stopping keeps what was written", async () => {
-  const { unmount } = start();
-  chatApi.stream.mockImplementation(untilStopped("Half an"));
-  act(() => { chat.send({ query: "How long?" }); });
-  await settle();
-  expect(chat.isLoading).toBe(true);
-  act(() => chat.stop());
-  await settle();
-  expect(chat.isLoading).toBe(false);
-  expect(chat.messages[1]).toMatchObject({ content: "Half an", stopped: true, isStreaming: false });
-  unmount();
-});
-
 test("an answer that arrives after its chat was left is not shown in the next one", async () => {
   const { unmount } = start();
   let finish;

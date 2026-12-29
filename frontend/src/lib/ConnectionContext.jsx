@@ -11,9 +11,10 @@ import { CONNECTION_TROUBLE, healthApi } from "./api";
  *   offline      this device has no network
  */
 const WAKING_AFTER_MS = 2500;
+const BROKEN = ["degraded", "unreachable", "offline"];
 const RETRY_MS = [4000, 8000, 15000, 30000, 60000];
 
-const ConnectionContext = createContext({ status: "ready", features: {}, retry: () => {} });
+const ConnectionContext = createContext({ status: "ready", usable: true, features: {}, retry: () => {} });
 
 export function ConnectionProvider({ children }) {
   const [state, setState] = useState({ status: "checking", problem: null, features: {} });
@@ -80,7 +81,7 @@ export function ConnectionProvider({ children }) {
     };
   }, [check]);
 
-  const value = useMemo(() => ({ ...state, checking, retry: check }), [state, checking, check]);
+  const value = useMemo(() => ({ ...state, usable: !BROKEN.includes(state.status), checking, retry: check }), [state, checking, check]);
   return <ConnectionContext.Provider value={value}>{children}</ConnectionContext.Provider>;
 }
 
