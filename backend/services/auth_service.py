@@ -1,54 +1,82 @@
-from datetime import datetime, timedelta, timezone
-from typing import Optional
+import asyncio
+from datetime import UTC, datetime, timedelta
 
+import bcrypt
+import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from jose import JWTError, jwt
-from passlib.context import CryptContext
 
 from config import settings
 from db import users_col
 
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 bearer = HTTPBearer(auto_error=False)
+
+# bcrypt reads only the first 72 bytes. Signup rejects longer passwords; checking
+# truncates, because accounts made before that rule were hashed that way.
+MAX_PASSWORD_BYTES = 72
+
+# Compared against when the email is unknown, so that a failed login takes the
+# same time whether or not the account exists.
+_DUMMY_HASH = bcrypt.hashpw(b"no-such-account", bcrypt.gensalt()).decode()
 
 
 def hash_password(password: str) -> str:
-    return pwd_context.hash(password)
+    return bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
 
 
-def verify_password(plain: str, hashed: str) -> bool:
-    return pwd_context.verify(plain, hashed)
+def verify_password(plain: str, hashed: str | None) -> bool:
+    matches = bcrypt.checkpw(
+        plain.encode()[:MAX_PASSWORD_BYTES], (hashed or _DUMMY_HASH).encode()
+    )
+    return matches and hashed is not None
+
+
+# bcrypt is deliberately slow, so it runs off the event loop.
+async def hash_password_async(password: str) -> str:
+    return await asyncio.to_thread(hash_password, password)
+
+
+async def verify_password_async(plain: str, hashed: str | None) -> bool:
+    return await asyncio.to_thread(verify_password, plain, hashed)
 
 
 def create_access_token(user_id: str, email: str) -> str:
-    expire = datetime.now(timezone.utc) + timedelta(minutes=settings.JWT_EXPIRES_MINUTES)
-    payload = {"sub": user_id, "email": email, "exp": expire}
+    now = datetime.now(UTC)
+    payload = {
+        "sub": user_id,
+        "email": email,
+        "iat": now,
+        "exp": now + timedelta(minutes=settings.JWT_EXPIRES_MINUTES),
+    }
     return jwt.encode(payload, settings.JWT_SECRET, algorithm=settings.JWT_ALGORITHM)
+
+
+def expiry(user: dict) -> dict:
+    """Return the field that makes MongoDB delete a guest's data; empty for real accounts."""
+    return {"expires_at": user["expires_at"]} if user.get("guest") else {}
 
 
 async def get_current_user(
     creds: HTTPAuthorizationCredentials | None = Depends(bearer),
 ) -> dict:
-    credentials_exception = HTTPException(
+    unauthorized = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Could not validate credentials",
         headers={"WWW-Authenticate": "Bearer"},
     )
     if creds is None:
-        raise credentials_exception
-
+        raise unauthorized
     try:
         payload = jwt.decode(
-            creds.credentials, settings.JWT_SECRET, algorithms=[settings.JWT_ALGORITHM]
+            creds.credentials,
+            settings.JWT_SECRET,
+            algorithms=[settings.JWT_ALGORITHM],
+            options={"require": ["sub", "exp"]},
         )
-        user_id: Optional[str] = payload.get("sub")
-        if not user_id:
-            raise credentials_exception
-    except JWTError:
-        raise credentials_exception
+    except jwt.InvalidTokenError:
+        raise unauthorized from None
 
-    user = await users_col.find_one({"id": user_id})
+    user = await users_col.find_one({"id": payload["sub"]})
     if user is None:
-        raise credentials_exception
+        raise unauthorized
     return user

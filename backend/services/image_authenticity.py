@@ -15,18 +15,14 @@ from google import genai
 from google.genai import types
 from PIL import Image, UnidentifiedImageError
 
-from config import settings
+from config import model_list, settings
+from services import llm
 
 logger = logging.getLogger(__name__)
 
-_client = genai.Client(api_key=settings.GEMINI_API_KEY)
-_fallback_client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
-_MODEL_CANDIDATES = ["gemini-2.5-flash", "gemini-2.5-flash-lite"]
-_FALLBACK_MODEL_CANDIDATES = [
-    "claude-sonnet-4-5",
-    "claude-3-5-sonnet-latest",
-    "claude-3-5-sonnet-20241022",
-]
+_client = genai.Client(api_key=settings.GEMINI_API_KEY or "not-configured")
+_fallback_client = anthropic.Anthropic(api_key=llm.API_KEY)
+_MODEL_CANDIDATES = model_list(settings.GEMINI_VISION_MODELS)
 _ALLOWED_LABELS = {
     "likely_authentic",
     "likely_ai_generated",
@@ -373,8 +369,7 @@ def _assess_sync(
                 model=model_name,
                 contents=[image_part, prompt],
                 config=types.GenerateContentConfig(
-                    temperature=0,
-                    max_output_tokens=2000,
+                    max_output_tokens=6000,  # includes thinking
                     response_mime_type="application/json",
                 ),
             )
@@ -406,42 +401,34 @@ def _assess_observation_sync(
         visual_context=visual_context[:5000],
         metadata=json.dumps(metadata, ensure_ascii=True),
     )
-    last_error: Exception | None = None
-    for model_name in _FALLBACK_MODEL_CANDIDATES:
-        try:
-            response = _fallback_client.messages.create(
-                model=model_name,
-                max_tokens=900,
-                temperature=0,
-                messages=[{"role": "user", "content": prompt}],
-            )
-            assessment = _parse_json(response.content[0].text)
-            assessment["confidence"] = min(
-                assessment["confidence"],
-                0.62,
-            )
-            result = _calibrate(assessment, metadata, web_results)
-            result["confidence"] = min(result["confidence"], 0.62)
-            result["method"] = (
-                "metadata + fallback review of the image observation"
-            )
-            result["limitations"] = [
-                *result["limitations"],
-                (
-                    "The direct pixel-level authenticity screening failed, so "
-                    "this result uses the separate visual observation."
-                ),
-            ][:7]
-            return result
-        except anthropic.NotFoundError as exc:
-            last_error = exc
-            continue
-        except Exception as exc:
-            last_error = exc
-            break
-    raise ImageAuthenticityError(
-        "Athena could not complete the fallback authenticity review."
-    ) from last_error
+    try:
+        text = llm.complete(
+            _fallback_client,
+            messages=[{"role": "user", "content": prompt}],
+            answer_tokens=1200,
+        )
+        assessment = _parse_json(text)
+        assessment["confidence"] = min(
+            assessment["confidence"],
+            0.62,
+        )
+        result = _calibrate(assessment, metadata, web_results)
+        result["confidence"] = min(result["confidence"], 0.62)
+        result["method"] = (
+            "metadata + fallback review of the image observation"
+        )
+        result["limitations"] = [
+            *result["limitations"],
+            (
+                "The direct pixel-level authenticity screening failed, so "
+                "this result uses the separate visual observation."
+            ),
+        ][:7]
+        return result
+    except Exception as exc:
+        raise ImageAuthenticityError(
+            "Athena could not complete the fallback authenticity review."
+        ) from exc
 
 
 async def assess_image_authenticity(

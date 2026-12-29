@@ -31,7 +31,7 @@ def test_youtube_events_include_and_persist_fact_checks(monkeypatch):
     async def fake_web(*_args, **_kwargs):
         return []
 
-    async def fake_verify(_claims, _vertical):
+    async def fake_verify(_claims, _vertical, *, user_id):
         return [
             {
                 "id": "claim-15",

@@ -14,7 +14,6 @@ const DETAILS = {
     facts: [
       ["MPT, est.", "1952"],
       ["Tax docs", "supported"],
-      ["Avg. latency", "294 ms"],
     ],
   },
   health: {

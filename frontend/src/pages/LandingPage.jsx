@@ -11,7 +11,7 @@ import { useAuth } from "../hooks/useAuth";
 export default function LandingPage() {
   const { user } = useAuth();
   return (
-    <div className="min-h-screen bg-ink text-primary relative">
+    <div className="min-h-screen bg-ink text-primary relative overflow-x-clip">
       {/* Nav */}
       <nav className="relative z-30 flex items-center justify-between px-6 sm:px-10 py-5 border-b border-border bg-ink/70 backdrop-blur-md">
         <Link to="/" className="wordmark text-xl text-primary flex items-center gap-2" data-testid="brand-link">

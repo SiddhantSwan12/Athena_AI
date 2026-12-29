@@ -7,12 +7,14 @@ import App from "./App";
 import { AuthProvider } from "./hooks/useAuth";
 import { VerticalProvider } from "./lib/VerticalContext";
 import { ThemeProvider } from "./lib/ThemeContext";
+import { ConnectionProvider } from "./lib/ConnectionContext";
 import "./index.css";
 
 const root = createRoot(document.getElementById("root"));
 root.render(
   <React.StrictMode>
     <BrowserRouter>
+      <ConnectionProvider>
       <AuthProvider>
         <ThemeProvider>
         <VerticalProvider>
@@ -33,6 +35,7 @@ root.render(
         </VerticalProvider>
         </ThemeProvider>
       </AuthProvider>
+      </ConnectionProvider>
     </BrowserRouter>
   </React.StrictMode>
 );

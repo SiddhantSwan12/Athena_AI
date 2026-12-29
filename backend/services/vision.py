@@ -5,12 +5,12 @@ import logging
 from google import genai
 from google.genai import types
 
-from config import settings
+from config import model_list, settings
 
 logger = logging.getLogger(__name__)
 
-_client = genai.Client(api_key=settings.GEMINI_API_KEY)
-_MODEL_CANDIDATES = ["gemini-2.5-flash", "gemini-2.5-flash-lite"]
+_client = genai.Client(api_key=settings.GEMINI_API_KEY or "not-configured")
+_MODEL_CANDIDATES = model_list(settings.GEMINI_VISION_MODELS)
 
 
 class VisionAnalysisError(RuntimeError):
@@ -43,8 +43,7 @@ def _analyze_sync(image_bytes: bytes, mime_type: str, query: str) -> str:
                 model=model_name,
                 contents=[image_part, prompt],
                 config=types.GenerateContentConfig(
-                    temperature=0.1,
-                    max_output_tokens=1500,
+                    max_output_tokens=4000,  # includes thinking
                 ),
             )
             text = (response.text or "").strip()

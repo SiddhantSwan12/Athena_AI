@@ -300,7 +300,7 @@ export default function LiveDemo({ onAccent }) {
 
         {/* HUD bottom strip */}
         <div className="relative z-10 px-4 py-2 border-t border-border/80 font-mono text-[10px] uppercase tracking-[0.22em] text-quiet flex items-center justify-between tabular">
-          <span>claude-sonnet-4-6 · gemini-embedding-001</span>
+          <span>claude-sonnet-5-6 · gemini-embedding-001</span>
           <span>3072d · cosine</span>
         </div>
 

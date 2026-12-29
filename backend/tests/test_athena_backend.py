@@ -7,11 +7,14 @@ import uuid
 import pytest
 import requests
 
-BASE_URL = os.environ.get("REACT_APP_BACKEND_URL", "").rstrip("/") or \
-    "http://localhost:8001"
+BASE_URL = os.environ.get("ATHENA_LIVE_URL", "").rstrip("/")
+pytestmark = [
+    pytest.mark.live,
+    pytest.mark.skipif(not BASE_URL, reason="set ATHENA_LIVE_URL to test a running server"),
+]
 
-DEMO_EMAIL = "demo@athena.ai"
-DEMO_PASSWORD = "demo1234"
+DEMO_EMAIL = os.environ.get("ATHENA_DEMO_EMAIL", "")
+DEMO_PASSWORD = os.environ.get("ATHENA_DEMO_PASSWORD", "")
 
 CHAT_TIMEOUT = 60  # Claude can be slow
 
@@ -38,6 +41,8 @@ def fresh_user(session):
 
 @pytest.fixture(scope="session")
 def demo_token(session):
+    if not DEMO_PASSWORD:
+        pytest.skip("set ATHENA_DEMO_EMAIL and ATHENA_DEMO_PASSWORD")
     r = session.post(f"{BASE_URL}/api/auth/login",
                      json={"email": DEMO_EMAIL, "password": DEMO_PASSWORD},
                      timeout=15)

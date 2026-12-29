@@ -11,7 +11,10 @@ import { Link, useParams } from "react-router-dom";
 import { toast } from "sonner";
 
 import TopBar from "../components/layout/TopBar";
+import LoadError from "../components/ui/LoadError";
 import { convosApi } from "../lib/api";
+import { useConnection } from "../lib/ConnectionContext";
+import { errorMessage } from "../lib/errors";
 
 const RESULT_LABELS = {
   claims_supported: "Claims supported",
@@ -176,10 +179,15 @@ export default function InvestigationsPage() {
   const { investigationId } = useParams();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const { usable } = useConnection();
 
   useEffect(() => {
     let active = true;
     setLoading(true);
+    setData(null);
+    setFailed("");
     const request = investigationId
       ? convosApi.getInvestigation(investigationId)
       : convosApi.listInvestigations();
@@ -187,14 +195,17 @@ export default function InvestigationsPage() {
       .then((result) => {
         if (active) setData(result);
       })
-      .catch(() => toast.error("Could not load investigations"))
+      .catch((error) => {
+        if (active) setFailed(errorMessage(error, "Couldn't load this."));
+      })
       .finally(() => {
         if (active) setLoading(false);
       });
     return () => {
       active = false;
     };
-  }, [investigationId]);
+    // `usable` changes when the server comes back.
+  }, [investigationId, attempt, usable]);
 
   return (
     <div className="min-h-screen bg-void text-primary">
@@ -205,6 +216,10 @@ export default function InvestigationsPage() {
         <div className="flex min-h-[60vh] items-center justify-center font-mono text-xs text-tertiary">
           Loading investigations…
         </div>
+      ) : failed ? (
+        <LoadError onRetry={() => setAttempt((n) => n + 1)} className="py-24 text-center">
+          {failed}
+        </LoadError>
       ) : investigationId && data ? (
         <ReportDetails report={data} />
       ) : (

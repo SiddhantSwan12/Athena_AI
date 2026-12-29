@@ -6,8 +6,18 @@ import { useVertical } from "../../lib/VerticalContext";
 import { useTheme } from "../../lib/ThemeContext";
 import VerticalSwitcher from "../vertical/VerticalSwitcher";
 import { OwlIcon } from "../Icons";
+import ConnectionNotice from "../ui/ConnectionNotice";
+import PhoneMenu from "./PhoneMenu";
 
-export default function TopBar({ onClear, showSwitcher = true, rightSlot }) {
+const LINKS = [
+  { to: "/chat", label: "Chat", name: "chat", Icon: MessageSquare },
+  { to: "/library", label: "Documents", name: "library", Icon: Library },
+  { to: "/upload", label: "Upload", name: "upload", Icon: Upload },
+  { to: "/investigations", label: "Reports", name: "investigations", Icon: FileSearch },
+];
+
+/** `menu` is a function (close) => node: what the phone menu shows below the page links. */
+export default function TopBar({ onClear, showSwitcher = true, rightSlot, menu }) {
   const { user, logout } = useAuth();
   const { accent } = useVertical();
   const { theme, toggle: toggleTheme } = useTheme();
@@ -19,8 +29,10 @@ export default function TopBar({ onClear, showSwitcher = true, rightSlot }) {
     }`;
 
   return (
-    <header className="border-b border-border px-5 sm:px-6 py-3 flex items-center justify-between shrink-0 bg-void/70 backdrop-blur-sm relative z-20">
-      <div className="flex items-center gap-5">
+    <>
+    <header className="border-b border-border px-4 sm:px-6 py-3 flex items-center justify-between shrink-0 bg-void/70 backdrop-blur-sm relative z-20">
+      <div className="flex items-center gap-2 sm:gap-5">
+        {user && <PhoneMenu links={LINKS}>{menu}</PhoneMenu>}
         <Link to="/" className="flex items-center gap-2 group" data-testid="brand-link">
           <span className="text-primary group-hover:opacity-80 transition-opacity" style={{ color: "var(--accent, #6B5BFF)" }}>
             <OwlIcon size={18} />
@@ -35,36 +47,23 @@ export default function TopBar({ onClear, showSwitcher = true, rightSlot }) {
         </Link>
 
         {user && (
-          <nav className="hidden sm:flex items-center gap-0.5">
-            <NavLink to="/chat" className={linkClass} data-testid="nav-chat">
-              <MessageSquare className="w-3.5 h-3.5" />
-              Chat
-            </NavLink>
-            <NavLink to="/library" className={linkClass} data-testid="nav-library">
-              <Library className="w-3.5 h-3.5" />
-              Documents
-            </NavLink>
-            <NavLink to="/upload" className={linkClass} data-testid="nav-upload">
-              <Upload className="w-3.5 h-3.5" />
-              Upload
-            </NavLink>
-            <NavLink
-              to="/investigations"
-              className={linkClass}
-              data-testid="nav-investigations"
-            >
-              <FileSearch className="w-3.5 h-3.5" />
-              Reports
-            </NavLink>
+          <nav className="hidden lg:flex items-center gap-0.5">
+            {LINKS.map(({ to, label, name, Icon }) => (
+              <NavLink key={to} to={to} className={linkClass} data-testid={`nav-${name}`}>
+                <Icon className="w-3.5 h-3.5" />
+                {label}
+              </NavLink>
+            ))}
           </nav>
         )}
       </div>
 
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-2.5 sm:gap-3">
         {showSwitcher && <VerticalSwitcher />}
         {rightSlot}
         <button
           onClick={toggleTheme}
+          aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
           title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
           className="flex items-center justify-center w-7 h-7 rounded-lg border border-border text-tertiary hover:text-secondary hover:border-muted transition-colors bg-surface overflow-hidden"
         >
@@ -81,7 +80,7 @@ export default function TopBar({ onClear, showSwitcher = true, rightSlot }) {
           <button
             onClick={onClear}
             data-testid="topbar-clear-btn"
-            className="text-tertiary hover:text-secondary text-[11px] font-mono transition-colors"
+            className="hidden md:inline text-tertiary hover:text-secondary text-[11px] font-mono transition-colors"
           >
             clear
           </button>
@@ -90,10 +89,11 @@ export default function TopBar({ onClear, showSwitcher = true, rightSlot }) {
           <button
             onClick={() => { logout(); nav("/login"); }}
             data-testid="logout-btn"
-            title={`Sign out (${user.email})`}
+            aria-label="Sign out"
+            title={user.guest ? "Leave the guest session" : `Sign out (${user.email})`}
             className="flex items-center gap-1.5 text-tertiary hover:text-secondary text-[11px] font-mono transition-colors"
           >
-            <span className="hidden md:inline">{user.name}</span>
+            <span className="hidden xl:inline truncate max-w-[12rem]">{user.name}</span>
             <LogOut className="w-3.5 h-3.5" />
           </button>
         ) : (
@@ -107,5 +107,7 @@ export default function TopBar({ onClear, showSwitcher = true, rightSlot }) {
         )}
       </div>
     </header>
+    <ConnectionNotice />
+    </>
   );
 }

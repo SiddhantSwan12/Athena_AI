@@ -5,6 +5,9 @@ import { Loader2, Mail, Lock, User, ArrowRight } from "lucide-react";
 import { toast } from "sonner";
 
 import { useAuth } from "../hooks/useAuth";
+import { errorMessage } from "../lib/errors";
+import ConnectionNotice from "../components/ui/ConnectionNotice";
+import GuestButton from "../components/ui/GuestButton";
 
 export default function AuthPage({ mode = "login" }) {
   const isLogin = mode === "login";
@@ -29,8 +32,7 @@ export default function AuthPage({ mode = "login" }) {
       }
       nav(from, { replace: true });
     } catch (err) {
-      const msg = err?.response?.data?.detail || err.message || "Auth failed";
-      toast.error(typeof msg === "string" ? msg : "Auth failed");
+      toast.error(errorMessage(err));
     } finally {
       setBusy(false);
     }
@@ -53,8 +55,9 @@ export default function AuthPage({ mode = "login" }) {
         initial={{ opacity: 0, y: 16 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.45 }}
-        className="relative z-10 w-full max-w-md"
+        className="relative z-10 w-full max-w-md py-20"
       >
+        <ConnectionNotice className="border rounded-2xl mb-4" />
         <div className="bg-surface border border-border rounded-2xl p-8 sm:p-10">
           <h1 className="font-display font-bold text-3xl text-primary tracking-tight">
             {isLogin ? "Welcome back" : "Create account"}
@@ -89,13 +92,13 @@ export default function AuthPage({ mode = "login" }) {
             <Field
               icon={<Lock className="w-4 h-4" />}
               type="password"
-              placeholder={isLogin ? "Password" : "Password (min 6 chars)"}
+              placeholder={isLogin ? "Password" : "Password (at least 10 characters)"}
               value={form.password}
               onChange={(v) => setForm({ ...form, password: v })}
               testid={`${mode}-password`}
               required
               autoComplete={isLogin ? "current-password" : "new-password"}
-              minLength={6}
+              minLength={isLogin ? undefined : 10}
             />
 
             <button
@@ -108,6 +111,16 @@ export default function AuthPage({ mode = "login" }) {
               {isLogin ? "Sign in" : "Create account"}
             </button>
           </form>
+
+          <GuestButton
+            to={from}
+            className="mt-3 w-full px-5 py-3 rounded-xl border border-border hover:border-muted text-secondary hover:text-primary font-medium text-sm transition-colors"
+          >
+            Continue as a guest
+          </GuestButton>
+          <p className="mt-2 text-center text-[11px] font-mono text-tertiary">
+            no details needed · guest chats and files are deleted after 24 hours
+          </p>
 
           <p className="text-sm text-secondary mt-6 text-center">
             {isLogin ? (
@@ -142,6 +155,7 @@ function Field({ icon, value, onChange, type = "text", placeholder, testid, ...r
         onChange={(e) => onChange(e.target.value)}
         type={type}
         placeholder={placeholder}
+        aria-label={placeholder}
         className="flex-1 bg-transparent outline-none text-sm text-primary placeholder:text-tertiary"
         {...rest}
       />

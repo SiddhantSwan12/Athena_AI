@@ -17,6 +17,9 @@ function cleanDiagramCode(code) {
   return code
     .trim()
     .replace(/^```mermaid\s*/i, "")
+    // Mermaid keeps some HTML inside labels even in strict mode. An <img> there could
+    // send data out by itself, so drop active tags before parsing.
+    .replace(/<\/?(?:img|image|script|iframe|svg|style|link|object|embed|video|audio|form|input|a)\b[^>]*>?/gi, "")
     .replace(/```\s*$/, "")
     .trim();
 }
@@ -90,7 +93,9 @@ async function getMermaid() {
     _mermaid = mod.default;
     _mermaid.initialize({
       startOnLoad: false,
-      securityLevel: "loose",
+      // Diagrams are written by a model that reads web pages and uploads, so they
+      // are untrusted: "loose" would let one run script with the user's session.
+      securityLevel: "strict",
       theme: "neutral",
       logLevel: "error",
       themeVariables: {

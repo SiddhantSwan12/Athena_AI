@@ -5,9 +5,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 
+from db import chunks_col, documents_col  # noqa: E402
 from services.ingestion import ingest_document  # noqa: E402
-
-SEED_USER = "seed-public"
+from services.retriever import SHARED_OWNER  # noqa: E402
 
 DOCS = [
     {
@@ -109,19 +109,22 @@ Where Newton breaks down: at speeds close to light (special relativity), in stro
 ]
 
 
-async def main():
+async def main() -> int:
+    """Load the shared documents, replacing any earlier copy so that reruns are safe."""
+    failures = 0
     for d in DOCS:
+        same = {"user_id": SHARED_OWNER, "title": d["title"]}
         try:
-            res = await ingest_document(
-                content=d["content"],
-                title=d["title"],
-                vertical=d["vertical"],
-                user_id=SEED_USER,
-            )
+            old = [doc["id"] async for doc in documents_col.find(same, {"id": 1})]
+            res = await ingest_document(user_id=SHARED_OWNER, **d)
+            await chunks_col.delete_many({"user_id": SHARED_OWNER, "document_id": {"$in": old}})
+            await documents_col.delete_many({**same, "id": {"$in": old}})
             print(f"[OK] {d['vertical']:9s} · {d['title']} → {res['chunks_inserted']} chunks")
-        except Exception as e:
-            print(f"[ERR] {d['title']}: {type(e).__name__}: {e}")
+        except Exception as exc:
+            failures += 1
+            print(f"[ERR] {d['title']}: {type(exc).__name__}: {exc}")
+    return failures
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    sys.exit(1 if asyncio.run(main()) else 0)

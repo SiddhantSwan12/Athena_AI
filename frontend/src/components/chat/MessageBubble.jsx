@@ -9,7 +9,7 @@ import VideoTimeline from "./VideoTimeline";
 import ImageAuthenticityPanel from "./ImageAuthenticityPanel";
 import InvestigationReport from "./InvestigationReport";
 import { OwlIcon } from "../Icons";
-import { FileAudio, Youtube } from "lucide-react";
+import { FileAudio, RotateCcw, Youtube } from "lucide-react";
 import { YOUTUBE_SEEK_EVENT } from "../../lib/youtube";
 
 const remarkPlugins = [remarkGfm];
@@ -65,7 +65,10 @@ function YouTubeAttachment({ attachment }) {
   );
 }
 
-function CodeBlock({ node, inline, className, children, accent, isStreaming, ...props }) {
+function CodeBlock({ node, className, children, accent, isStreaming, ...props }) {
+  // react-markdown no longer says whether code is inline. A fenced block has a
+  // language or ends in a newline; inline code has neither.
+  const inline = !className && !String(children).includes("\n");
   const lang = /language-(\w+)/.exec(className || "")?.[1];
   const code = String(children).replace(/\n$/, "");
 
@@ -99,7 +102,7 @@ function CodeBlock({ node, inline, className, children, accent, isStreaming, ...
   );
 }
 
-export default function MessageBubble({ message, index }) {
+export default function MessageBubble({ message, index, onRetry }) {
   const isUser = message.role === "user";
   const hasVideoContent =
     Boolean(message.video) ||
@@ -122,6 +125,21 @@ export default function MessageBubble({ message, index }) {
   })();
 
   const components = {
+    // CodeBlock draws its own <pre>, or a diagram.
+    pre: ({ children }) => <>{children}</>,
+    // Answers draw on web pages and uploads that may be hostile. An image would load
+    // by itself, so its address could carry private text to a stranger's server.
+    img: ({ src, alt }) => (
+      <span className="text-tertiary">
+        [image: {alt || "untitled"}
+        {src ? `, ${src}` : ""}]
+      </span>
+    ),
+    a: ({ href, children }) => (
+      <a href={href} target="_blank" rel="noopener noreferrer nofollow">
+        {children}
+      </a>
+    ),
     code: (props) => (
       <CodeBlock {...props} accent={msgAccent} isStreaming={message.isStreaming} />
     ),
@@ -272,6 +290,24 @@ export default function MessageBubble({ message, index }) {
             )}
           <span className="text-tertiary">· {ts}</span>
         </div>
+
+        {message.error && (
+          <div
+            role="alert"
+            data-testid="message-error"
+            className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1.5 rounded-lg border border-red-400/30 bg-red-400/5 px-3 py-2 text-xs text-secondary"
+          >
+            <span>{message.error}</span>
+            <button
+              type="button"
+              onClick={onRetry}
+              data-testid="retry-btn"
+              className="inline-flex items-center gap-1.5 font-mono text-[11px] text-primary link-line"
+            >
+              <RotateCcw className="w-3 h-3" /> try again
+            </button>
+          </div>
+        )}
 
         {!isUser && message.sources?.length > 0 && (
           <SourceDrawer

@@ -1,19 +1,16 @@
-"""Vertical classifier: routes a query into finance / health / education.
+"""Route a query to one of Athena's ten domains.
 
-Uses OpenAI gpt-4o-mini for classification.
-  - gpt-4o-mini has very high rate limits and is extremely cheap.
-  - Single-word classification does not need a heavy model.
-  - Native async client — no asyncio.to_thread() needed.
-
-Embeddings (embedder.py) continue to use Gemini — those vectors are already
-stored in MongoDB and switching the embedding model would require re-embedding
-every document. Classifier and embedder are intentionally kept independent.
+A small OpenAI model does the routing. Without a key, or if the call fails, keyword
+matching takes over; `evals/` measures how accurate that fallback is.
 """
 import logging
+import re
+from typing import get_args
 
 from openai import AsyncOpenAI
 
 from config import settings
+from models.schemas import Vertical
 
 logger = logging.getLogger(__name__)
 
@@ -97,44 +94,39 @@ _KEYWORD_FALLBACK: dict[str, list[str]] = {
     ],
 }
 
-_CLASSIFIER_MODEL = "gpt-4o-mini"
+VERTICALS: tuple[str, ...] = get_args(Vertical)
+
+# Whole words only, with common endings. Plain substring matching finds "ai" in
+# "daily", "un" in "fund" and "app" in "happen", and routes the query wrongly.
+_PATTERNS = {
+    vertical: [re.compile(rf"\b{re.escape(k)}(?:s|es|ed|ing|ment|ments|or|ors)?\b") for k in keywords]
+    for vertical, keywords in _KEYWORD_FALLBACK.items()
+}
+
+
+def classify_by_keywords(query: str) -> str:
+    text = query.lower()
+    scores = {v: sum(bool(p.search(text)) for p in patterns) for v, patterns in _PATTERNS.items()}
+    best = max(scores, key=scores.get)
+    return best if scores[best] else "education"
 
 
 async def classify_vertical(query: str) -> str:
-    """Classify a user query into one of: finance, health, education.
-
-    Falls back to keyword matching if:
-      - OPENAI_API_KEY is not set in .env
-      - The OpenAI API call fails for any reason (quota, network, etc.)
-    """
     if _client is not None:
         try:
             response = await _client.chat.completions.create(
-                model=_CLASSIFIER_MODEL,
+                model=settings.OPENAI_CLASSIFIER_MODEL,
                 messages=[
                     {"role": "system", "content": _SYSTEM_INSTRUCTION},
-                    {"role": "user", "content": _USER_PROMPT.format(query=query)},
+                    {"role": "user", "content": _USER_PROMPT.format(query=query[:2000])},
                 ],
-                temperature=0.0,       # deterministic — classification must not vary
-                max_tokens=10,         # one word; cap to avoid runaway responses
+                max_completion_tokens=512,
             )
-            result = (response.choices[0].message.content or "").strip().lower()
-            for vertical in (
-                "finance", "health", "education",
-                "technology", "geopolitics", "law",
-                "environment", "business", "sports", "entertainment",
-            ):
-                if vertical in result:
+            words = re.findall(r"[a-z]+", (response.choices[0].message.content or "").lower())
+            for vertical in VERTICALS:
+                if vertical in words:
                     return vertical
-            logger.warning("Classifier returned unexpected output %r — falling back", result)
+            logger.warning("Classifier returned no known domain; using keywords")
         except Exception as exc:
-            logger.warning("OpenAI classifier failed, using keyword fallback: %s", exc)
-    else:
-        logger.warning("OPENAI_API_KEY not set — using keyword fallback for classification")
-
-    # Keyword fallback
-    q = query.lower()
-    scores = {v: sum(1 for kw in kws if kw in q) for v, kws in _KEYWORD_FALLBACK.items()}
-    best = max(scores, key=scores.get)
-    return best if scores[best] > 0 else "education"
-
+            logger.warning("OpenAI classifier failed, using keywords: %s", type(exc).__name__)
+    return classify_by_keywords(query)

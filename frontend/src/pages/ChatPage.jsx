@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
+import { Plus } from "lucide-react";
 import { toast } from "sonner";
 
 import TopBar from "../components/layout/TopBar";
 import ConversationsRail from "../components/layout/ConversationsRail";
+import ConversationList from "../components/layout/ConversationList";
 import ChatInput from "../components/chat/ChatInput";
 import MessageBubble from "../components/chat/MessageBubble";
 import ThinkingDots from "../components/chat/ThinkingDots";
@@ -12,6 +14,7 @@ import ThinkingDots from "../components/chat/ThinkingDots";
 import { useChat } from "../hooks/useChat";
 import { useVertical, ACCENT_MAP } from "../lib/VerticalContext";
 import { convosApi } from "../lib/api";
+import { errorMessage } from "../lib/errors";
 
 const SUGGESTION_POOL = [
   { v: "finance",       q: "How should I think about diversifying a stock portfolio across asset classes?" },
@@ -28,7 +31,7 @@ const SUGGESTION_POOL = [
 
 export default function ChatPage() {
   const { vertical, setVertical, accent } = useVertical();
-  const { messages, isLoading, error, progress, sendMessage, reset, hydrate, conversationId, activeVerticalFromAnswer } = useChat();
+  const { messages, isLoading, progress, send, reset, hydrate, conversationId } = useChat();
   const [input, setInput] = useState("");
   const [image, setImage] = useState(null);
   const [audio, setAudio] = useState(null);
@@ -42,6 +45,8 @@ export default function ChatPage() {
   const autoScrollFrame = useRef(null);
   const touchY = useRef(null);
   const nav = useNavigate();
+  const lastAnswer = messages.findLast((m) => m.role === "assistant");
+  const activeVerticalFromAnswer = ACCENT_MAP[lastAnswer?.vertical] ? lastAnswer.vertical : null;
   const hasStreamingAssistant = messages.some((m) => m.role === "assistant" && m.isStreaming);
 
   useEffect(() => {
@@ -49,13 +54,6 @@ export default function ChatPage() {
     const shuffled = [...SUGGESTION_POOL].sort(() => 0.5 - Math.random());
     setSuggestions(shuffled.slice(0, 3));
   }, []);
-
-  // Reflect the answer-detected vertical back into the UI accent when the user is on "Auto"
-  useEffect(() => {
-    if (!vertical && activeVerticalFromAnswer && ACCENT_MAP[activeVerticalFromAnswer]) {
-      // We don't override the picker — but the page accent still reads from message tokens
-    }
-  }, [vertical, activeVerticalFromAnswer]);
 
   const onContainerScroll = useCallback(() => {
     const el = scrollRef.current;
@@ -98,36 +96,24 @@ export default function ChatPage() {
     };
   }, [messages, isLoading]);
 
-  useEffect(() => {
-    if (error) toast.error(error);
-  }, [error]);
-
-  const submit = async () => {
-    const q = input.trim();
-    if ((!q && !image && !audio && !youtube) || isLoading) return;
+  const ask = async (question) => {
     userScrolledUp.current = false;
+    if (await send(question)) setRefreshKey((k) => k + 1);
+  };
+
+  const submit = () => {
+    const q = input.trim();
+    const attachment =
+      (image && { kind: "image", value: image }) ||
+      (audio && { kind: "audio", value: audio }) ||
+      (youtube && { kind: "youtube", value: youtube }) ||
+      null;
+    if ((!q && !attachment) || isLoading) return;
     setInput("");
-    const submittedImage = image;
-    const submittedAudio = audio;
-    const submittedYoutube = youtube;
     setImage(null);
     setAudio(null);
     setYoutube(null);
-    const sent = await sendMessage(
-      q,
-      vertical || undefined,
-      submittedImage,
-      submittedAudio,
-      submittedYoutube
-    );
-    if (!sent) {
-      setInput(q);
-      setImage(submittedImage);
-      setAudio(submittedAudio);
-      setYoutube(submittedYoutube);
-      return;
-    }
-    setRefreshKey((k) => k + 1);
+    ask({ query: q, vertical: vertical || undefined, attachment });
   };
 
   const handleSelect = async (id) => {
@@ -136,8 +122,8 @@ export default function ChatPage() {
       const c = await convosApi.get(id);
       hydrate(c);
       if (c.vertical && ACCENT_MAP[c.vertical]) setVertical(c.vertical);
-    } catch {
-      toast.error("Couldn't load that conversation");
+    } catch (error) {
+      toast.error(errorMessage(error, "Couldn't load that conversation"));
     }
   };
 
@@ -149,6 +135,10 @@ export default function ChatPage() {
     setYoutube(null);
   };
 
+  const handleDeleted = (id) => {
+    if (id === conversationId) handleNew();
+  };
+
   // Vertical for the accent layer (background flare):
   // user-pick > activeVerticalFromAnswer > finance (default)
   const surfaceAccent = vertical
@@ -158,17 +148,36 @@ export default function ChatPage() {
     : accent;
 
   return (
-    <div className="flex h-screen bg-void text-primary">
+    <div className="flex h-screen supports-[height:100dvh]:h-[100dvh] bg-void text-primary">
       <ConversationsRail
         currentId={conversationId}
         refreshKey={refreshKey}
         onSelect={handleSelect}
         onNew={handleNew}
-        onDelete={() => setRefreshKey((k) => k + 1)}
+        onDelete={handleDeleted}
       />
 
-      <main className="flex-1 flex flex-col min-w-0 relative">
-        <TopBar onClear={messages.length ? handleNew : undefined} />
+      <main className="flex-1 flex flex-col min-w-0 relative overflow-x-clip">
+        <TopBar
+          onClear={messages.length ? handleNew : undefined}
+          menu={(close) => (
+            <>
+              <button
+                type="button"
+                onClick={() => { handleNew(); close(); }}
+                className="mb-2 w-full flex items-center gap-3 px-3 py-2.5 rounded-lg border border-border text-sm text-secondary hover:text-primary transition-colors"
+              >
+                <Plus className="w-4 h-4" /> New chat
+              </button>
+              <ConversationList
+                currentId={conversationId}
+                refreshKey={refreshKey}
+                onSelect={(id) => { handleSelect(id); close(); }}
+                onDelete={handleDeleted}
+              />
+            </>
+          )}
+        />
 
         {/* Single ambient accent halo, top-right of the chat surface */}
         <motion.div
@@ -275,7 +284,7 @@ export default function ChatPage() {
             )}
 
             {messages.map((m, i) => (
-              <MessageBubble key={m.id} message={m} index={i} />
+              <MessageBubble key={m.id} message={m} index={i} onRetry={() => ask(m.request)} />
             ))}
 
             <AnimatePresence>

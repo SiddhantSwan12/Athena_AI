@@ -21,7 +21,7 @@ export default function UploadPage() {
           <div className="mt-8 text-[11px] text-tertiary leading-relaxed font-mono">
             <p className="uppercase tracking-[0.2em] mb-2">Tips</p>
             <ul className="space-y-1.5 list-disc pl-4">
-              <li>Tag the right vertical — it determines which chunks are searched.</li>
+              <li>Tag the right vertical — it colours and groups the document in your library.</li>
               <li>Bigger documents are auto-split into ~900-char overlapping chunks.</li>
               <li>Embeddings use <span className="text-secondary">gemini-embedding-001</span> (3072 dim).</li>
             </ul>

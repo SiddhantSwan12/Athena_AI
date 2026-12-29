@@ -1,11 +1,15 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Trash2, FileText, Plus } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import { toast } from "sonner";
 
 import TopBar from "../components/layout/TopBar";
+import ConfirmDialog from "../components/ui/ConfirmDialog";
+import LoadError from "../components/ui/LoadError";
 import { ingestApi } from "../lib/api";
+import { errorMessage } from "../lib/errors";
+import { useConnection } from "../lib/ConnectionContext";
 import { ACCENT_MAP, VERTICAL_META, labelFor } from "../lib/VerticalContext";
 
 export default function LibraryPage() {
@@ -13,20 +17,33 @@ export default function LibraryPage() {
   const [docs, setDocs] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  const fetchDocs = () => {
+  const [failed, setFailed] = useState(false);
+  const [doomed, setDoomed] = useState(null);
+  const { usable } = useConnection();
+
+  const fetchDocs = useCallback(() => {
     setLoading(true);
-    ingestApi.listDocuments().then(setDocs).catch(() => setDocs([])).finally(() => setLoading(false));
-  };
+    ingestApi
+      .listDocuments()
+      .then((found) => { setDocs(found); setFailed(false); })
+      .catch(() => setFailed(true))
+      .finally(() => setLoading(false));
+  }, []);
 
-  useEffect(() => { fetchDocs(); }, []);
+  // Also when the server comes back.
+  useEffect(() => {
+    if (usable) fetchDocs();
+  }, [fetchDocs, usable]);
 
-  const onDelete = async (id) => {
+  const onDelete = async () => {
+    const { id } = doomed;
+    setDoomed(null);
     try {
       await ingestApi.deleteDocument(id);
       toast.success("Document removed");
       setDocs((prev) => prev.filter((d) => d.id !== id));
-    } catch {
-      toast.error("Couldn't delete document");
+    } catch (error) {
+      toast.error(errorMessage(error, "Couldn't delete document"));
     }
   };
 
@@ -60,6 +77,10 @@ export default function LibraryPage() {
                 <div key={i} className="h-20 rounded-xl bg-surface/50 animate-pulse" />
               ))}
             </div>
+          ) : docs.length === 0 && failed ? (
+            <LoadError onRetry={fetchDocs} className="mt-16 text-center py-16 rounded-2xl bg-surface/50 border border-border">
+              Couldn&apos;t load your documents.
+            </LoadError>
           ) : docs.length === 0 ? (
             <div className="mt-16 text-center py-16 rounded-2xl bg-surface/50 border border-border">
               <FileText className="w-9 h-9 text-tertiary mx-auto mb-4" />
@@ -105,10 +126,10 @@ export default function LibraryPage() {
                             </p>
                           </div>
                           <button
-                            onClick={() => onDelete(d.id)}
+                            onClick={() => setDoomed(d)}
                             data-testid={`doc-delete-${d.id}`}
-                            className="p-2 rounded-lg text-tertiary hover:text-red-400 hover:bg-void/60 transition-all opacity-0 group-hover:opacity-100"
-                            aria-label="Delete document"
+                            className="p-2 rounded-lg text-tertiary hover:text-red-400 hover:bg-void/60 transition-all md:opacity-0 group-hover:opacity-100 focus:opacity-100"
+                            aria-label={`Delete ${d.title}`}
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
@@ -122,6 +143,14 @@ export default function LibraryPage() {
           )}
         </div>
       </main>
+      <ConfirmDialog
+        open={Boolean(doomed)}
+        title="Delete this document?"
+        body={`“${doomed?.title}” will be removed, and answers will no longer draw on it.`}
+        action="Delete"
+        onConfirm={onDelete}
+        onClose={() => setDoomed(null)}
+      />
     </div>
   );
 }

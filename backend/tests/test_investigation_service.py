@@ -19,7 +19,7 @@ def test_detect_investigation_intent_is_selective():
 def test_extract_claims_is_bounded_and_structured():
     response = MagicMock()
     response.content = [
-        MagicMock(
+        MagicMock(type="text", 
             text=json.dumps(
                 {
                     "claims": [

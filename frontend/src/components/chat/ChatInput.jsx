@@ -304,6 +304,7 @@ export default function ChatInputNew({
         <textarea
           ref={ref}
           data-testid="chat-input"
+          aria-label="Your question"
           value={value}
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={handleKey}
@@ -320,6 +321,8 @@ export default function ChatInputNew({
           accept={IMAGE_TYPES.join(",")}
           onChange={selectImage}
           className="sr-only"
+          tabIndex={-1}
+          aria-label="Image file"
           data-testid="chat-image-input"
         />
         <button
@@ -344,6 +347,8 @@ export default function ChatInputNew({
           accept={AUDIO_TYPES.join(",")}
           onChange={selectAudio}
           className="sr-only"
+          tabIndex={-1}
+          aria-label="Audio file"
           data-testid="chat-audio-input"
         />
         <button

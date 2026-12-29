@@ -1,275 +1,227 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { v4 as uuidv4 } from "uuid";
 import { chatApi } from "../lib/api";
+import { errorMessage } from "../lib/errors";
 
-const MIN_CHARACTERS_PER_FRAME = 3;
-const MAX_CHARACTERS_PER_FRAME = 14;
-const BACKLOG_CHARS_PER_STEP = 32;
+const DEFAULT_QUESTION = {
+  youtube: "Analyze this YouTube video.",
+  audio: "Analyze this audio recording.",
+  image: "Analyze this image.",
+};
+
+// Show at least 3 characters a frame, and more when the network is ahead.
+const charactersThisFrame = (backlog) => Math.min(backlog, 24, Math.max(3, Math.ceil(backlog / 24)));
+
+const showAtOnce = () =>
+  document.hidden || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+
+/** Reveals text smoothly. Frames stop in a hidden tab, so there it is shown at once. */
+function createReveal(onText) {
+  let shown = "";
+  let pending = "";
+  let frame = null;
+  let finished = null;
+
+  const step = () => {
+    frame = null;
+    const count = showAtOnce() ? pending.length : charactersThisFrame(pending.length);
+    shown += pending.slice(0, count);
+    pending = pending.slice(count);
+    onText(shown);
+    if (pending) schedule();
+    else finished?.();
+  };
+  const schedule = () => {
+    if (showAtOnce()) step();
+    else if (frame === null) frame = requestAnimationFrame(step);
+  };
+  const onVisibility = () => {
+    if (document.hidden && pending) {
+      cancelAnimationFrame(frame);
+      step();
+    }
+  };
+  document.addEventListener("visibilitychange", onVisibility);
+
+  return {
+    add(text) {
+      pending += text || "";
+      if (pending) schedule();
+    },
+    drain: () => (pending ? new Promise((resolve) => (finished = resolve)) : Promise.resolve()),
+    stop() {
+      if (frame !== null) cancelAnimationFrame(frame);
+      document.removeEventListener("visibilitychange", onVisibility);
+      return shown + pending;
+    },
+  };
+}
+
+function describeAttachment(attachment) {
+  if (!attachment) return [];
+  const { kind, value } = attachment;
+  if (kind === "youtube") {
+    return [
+      {
+        type: "youtube",
+        video_id: value.videoId,
+        url: value.url,
+        embed_url: value.embedUrl,
+        thumbnail_url: value.thumbnailUrl,
+      },
+    ];
+  }
+  return [
+    { type: kind, name: value.file.name, mime_type: value.file.type, preview_url: value.previewUrl },
+  ];
+}
+
+/** Add what the analysis found (a transcript, video details) to the question's attachment. */
+function withFindings(attachments, found) {
+  return attachments.map((item) => ({
+    ...item,
+    ...(found.transcript && {
+      transcript: found.transcript,
+      language_code: found.language_code,
+      duration_seconds: found.duration_seconds,
+    }),
+    ...(found.video || {}),
+    ...(found.authenticity && { authenticity: found.authenticity }),
+  }));
+}
 
 export function useChat() {
   const [messages, setMessages] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState(null);
-  const [conversationId, setConversationId] = useState(null);
-  const [activeVerticalFromAnswer, setActiveVerticalFromAnswer] = useState(null);
   const [progress, setProgress] = useState(null);
+  const [conversationId, setConversationId] = useState(null);
+  const controller = useRef(null);
 
-  const sendMessage = useCallback(
-    async (query, vertical, image = null, audio = null, youtube = null) => {
-      setError(null);
-      setProgress({ stage: "starting", label: "Starting analysis" });
-      const messageText =
-        query.trim() ||
-        (youtube
-          ? "Analyze this YouTube video."
-          : audio
-          ? "Analyze this audio recording."
-          : "Analyze this image.");
-      const attachment = image || audio || youtube;
-      const attachmentType = youtube
-        ? "youtube"
-        : audio
-        ? "audio"
-        : "image";
-      const userMessage = {
+  const patch = useCallback((id, change) => {
+    setMessages((all) => all.map((m) => (m.id === id ? { ...m, ...change(m) } : m)));
+  }, []);
+
+  /**
+   * Ask a question. `attachment` is {kind, value} or null.
+   * Resolves to the conversation id, or null when it failed.
+   */
+  const send = useCallback(
+    async ({ query, vertical, attachment = null }) => {
+      const request = { query, vertical, attachment };
+      const question = {
         id: uuidv4(),
         role: "user",
-        content: messageText,
+        content: query.trim() || DEFAULT_QUESTION[attachment?.kind],
         vertical,
         timestamp: new Date().toISOString(),
-        attachments: attachment
-          ? [
-              attachmentType === "youtube"
-                ? {
-                    type: "youtube",
-                    video_id: youtube.videoId,
-                    url: youtube.url,
-                    embed_url: youtube.embedUrl,
-                    thumbnail_url: youtube.thumbnailUrl,
-                  }
-                : {
-                    type: attachmentType,
-                    name: attachment.file.name,
-                    mime_type: attachment.file.type,
-                    preview_url: attachment.previewUrl,
-                  },
-            ]
-          : [],
+        attachments: describeAttachment(attachment),
+        request,
       };
-      setMessages((prev) => [...prev, userMessage]);
+      const answerId = uuidv4();
+      const abort = new AbortController();
+      controller.current?.abort();
+      controller.current = abort;
+
+      setMessages((all) => [...all.filter((m) => !m.error), question]);
       setIsLoading(true);
-      let assistantId = null;
-      let revealFrame = null;
+      setProgress({ stage: "starting", label: "Sending your question" });
 
+      const reveal = createReveal((content) => patch(answerId, () => ({ content })));
+      let streamed = "";
       try {
-        assistantId = uuidv4();
-        let displayedContent = "";
-        let pendingContent = "";
-        let streamComplete = false;
-        let resolveDrain;
-        const drained = new Promise((resolve) => {
-          resolveDrain = resolve;
-        });
-
-        const updateAssistantContent = () => {
-          setMessages((prev) =>
-            prev.map((m) =>
-              m.id === assistantId ? { ...m, content: displayedContent } : m
-            )
-          );
-        };
-
-        const revealNextCharacters = () => {
-          revealFrame = null;
-
-          if (pendingContent.length > 0) {
-            const adaptiveStep = Math.ceil(
-              pendingContent.length / BACKLOG_CHARS_PER_STEP
-            );
-            const charactersThisFrame = Math.min(
-              pendingContent.length,
-              MAX_CHARACTERS_PER_FRAME,
-              Math.max(MIN_CHARACTERS_PER_FRAME, adaptiveStep)
-            );
-
-            displayedContent += pendingContent.slice(0, charactersThisFrame);
-            pendingContent = pendingContent.slice(charactersThisFrame);
-            updateAssistantContent();
-            revealFrame = window.requestAnimationFrame(revealNextCharacters);
-            return;
-          }
-
-          if (streamComplete) resolveDrain();
-        };
-
-        const queueText = (text) => {
-          pendingContent += text || "";
-          if (pendingContent && revealFrame === null) {
-            revealFrame = window.requestAnimationFrame(revealNextCharacters);
-          }
-        };
-
-        const finalData = await chatApi.stream(
+        const final = await chatApi.stream(
+          { query: question.content, vertical, conversation_id: conversationId || undefined },
           {
-            query: messageText,
-            vertical: vertical || undefined,
-            conversation_id: conversationId || undefined,
-          },
-          {
-            onProgress: (data) => setProgress(data),
-            onMeta: (data) => {
-              setMessages((prev) => {
-                const withMedia =
-                  data.transcript || data.video || data.authenticity
-                  ? prev.map((message) =>
-                      message.id === userMessage.id
-                        ? {
-                            ...message,
-                            attachments: message.attachments.map((item) => ({
-                              ...item,
-                              ...(data.transcript
-                                ? {
-                                    transcript: data.transcript,
-                                    language_code: data.language_code,
-                                    duration_seconds: data.duration_seconds,
-                                  }
-                                : {}),
-                              ...(data.video || {}),
-                              ...(data.authenticity
-                                ? { authenticity: data.authenticity }
-                                : {}),
-                            })),
-                          }
-                        : message
-                    )
-                  : prev;
-                return [
-                  ...withMedia,
-                  {
-                  id: assistantId,
+            onProgress: setProgress,
+            onMeta: (meta) => {
+              if (question.attachments.length) {
+                patch(question.id, (m) => ({ attachments: withFindings(m.attachments, meta) }));
+              }
+              setMessages((all) => [
+                ...all,
+                {
+                  id: answerId,
                   role: "assistant",
                   content: "",
-                  vertical: data.vertical,
-                  classified_vertical: data.classified_vertical,
-                  sources: data.sources || [],
-                  web_sources: data.web_sources || [],
-                  video: data.video || null,
-                  authenticity: data.authenticity || null,
-                  investigation: data.investigation || null,
+                  vertical: meta.vertical,
+                  classified_vertical: meta.classified_vertical,
+                  sources: meta.sources || [],
+                  web_sources: meta.web_sources || [],
+                  video: meta.video || null,
+                  authenticity: meta.authenticity || null,
+                  investigation: meta.investigation || null,
                   timestamp: new Date().toISOString(),
                   isStreaming: true,
-                  },
-                ];
-              });
-              setActiveVerticalFromAnswer(data.vertical);
+                },
+              ]);
             },
             onToken: ({ text }) => {
-              queueText(text);
+              streamed += text || "";
+              reveal.add(text);
             },
           },
-          attachmentType === "youtube"
-            ? { kind: "youtube", url: youtube.url }
-            : attachment
-            ? { kind: attachmentType, file: attachment.file }
-            : null
+          attachment &&
+            (attachment.kind === "youtube"
+              ? { kind: "youtube", url: attachment.value.url }
+              : { kind: attachment.kind, file: attachment.value.file }),
+          abort.signal
         );
 
-        const finalAnswer = finalData?.answer || displayedContent + pendingContent;
-        if (finalAnswer.startsWith(displayedContent)) {
-          pendingContent = finalAnswer.slice(displayedContent.length);
-        }
-        streamComplete = true;
-
-        if (pendingContent && revealFrame === null) {
-          revealFrame = window.requestAnimationFrame(revealNextCharacters);
-        }
-        if (!pendingContent && revealFrame === null) resolveDrain();
-        await drained;
-
-        setMessages((prev) =>
-          prev.map((m) =>
-            m.id === assistantId
-              ? {
-                  ...m,
-                  content: finalAnswer,
-                  vertical: finalData?.vertical || m.vertical,
-                  classified_vertical:
-                    finalData?.classified_vertical || m.classified_vertical,
-                  sources: finalData?.sources || [],
-                  web_sources: finalData?.web_sources || [],
-                  video: finalData?.video || m.video || null,
-                  authenticity:
-                    finalData?.authenticity || m.authenticity || null,
-                  investigation:
-                    finalData?.investigation || m.investigation || null,
-                  isStreaming: false,
-                }
-              : m
-          )
-        );
-        setConversationId(finalData?.conversation_id);
-        setActiveVerticalFromAnswer(finalData?.vertical);
-        return true;
-      } catch (e) {
-        if (revealFrame !== null) {
-          window.cancelAnimationFrame(revealFrame);
-        }
-        setMessages((prev) =>
-          prev.filter(
-            (message) =>
-              message.id !== userMessage.id && message.id !== assistantId
-          )
-        );
-        const msg = e?.response?.data?.detail || e.message || "Something went wrong";
-        setError(typeof msg === "string" ? msg : "Request failed");
-        return false;
+        if (final.answer?.startsWith(streamed)) reveal.add(final.answer.slice(streamed.length));
+        await reveal.drain();
+        if (controller.current !== abort) return null; // another chat was opened
+        patch(answerId, (m) => ({
+          content: final.answer || streamed,
+          vertical: final.vertical || m.vertical,
+          sources: final.sources || m.sources,
+          web_sources: final.web_sources || m.web_sources,
+          video: final.video || m.video,
+          authenticity: final.authenticity || m.authenticity,
+          investigation: final.investigation || m.investigation,
+          isStreaming: false,
+        }));
+        setConversationId(final.conversation_id);
+        return final.conversation_id;
+      } catch (error) {
+        if (controller.current !== abort) return null; // another chat was opened
+        // Keep the question on screen, so that nothing has to be typed again.
+        setMessages((all) => all.filter((m) => m.id !== answerId));
+        patch(question.id, () => ({ error: errorMessage(error) }));
+        return null;
       } finally {
-        setIsLoading(false);
-        setProgress(null);
+        reveal.stop();
+        if (controller.current === abort) {
+          controller.current = null;
+          setIsLoading(false);
+          setProgress(null);
+        }
       }
     },
-    [conversationId]
+    [conversationId, patch]
   );
 
-  const reset = useCallback(() => {
-    setMessages([]);
-    setConversationId(null);
-    setError(null);
-    setActiveVerticalFromAnswer(null);
+  const leave = useCallback(() => {
+    controller.current?.abort();
+    controller.current = null;
+    setIsLoading(false);
     setProgress(null);
   }, []);
+  useEffect(() => () => controller.current?.abort(), []);
 
-  const hydrate = useCallback((conversation) => {
-    if (!conversation) return;
-    setConversationId(conversation.id);
-    setMessages(
-      (conversation.messages || []).map((m) => ({
-        id: m.id || uuidv4(),
-        role: m.role,
-        content: m.content,
-        vertical: m.vertical,
-        classified_vertical: m.classified_vertical,
-        sources: m.sources || [],
-        web_sources: m.web_sources || [],
-        attachments: m.attachments || [],
-        video: m.video || null,
-        authenticity: m.authenticity || null,
-        investigation: m.investigation || null,
-        timestamp: m.timestamp,
-      }))
-    );
-    setActiveVerticalFromAnswer(conversation.vertical || null);
-  }, []);
+  const reset = useCallback(() => {
+    leave();
+    setMessages([]);
+    setConversationId(null);
+  }, [leave]);
 
-  return {
-    messages,
-    isLoading,
-    error,
-    conversationId,
-    activeVerticalFromAnswer,
-    progress,
-    sendMessage,
-    reset,
-    hydrate,
-  };
+  const hydrate = useCallback(
+    (conversation) => {
+      leave();
+      setConversationId(conversation.id);
+      setMessages((conversation.messages || []).map((m) => ({ ...m, id: m.id || uuidv4() })));
+    },
+    [leave]
+  );
+
+  return { messages, isLoading, progress, conversationId, send, reset, hydrate };
 }

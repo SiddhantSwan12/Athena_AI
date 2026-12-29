@@ -5,6 +5,7 @@ import { toast } from "sonner";
 
 import { useVertical, ACCENT_MAP, VERTICAL_META } from "../lib/VerticalContext";
 import { ingestApi } from "../lib/api";
+import { errorMessage } from "../lib/errors";
 import { VERTICAL_ICON } from "./Icons";
 
 export default function DocumentUploader({ onUploaded }) {
@@ -53,8 +54,7 @@ export default function DocumentUploader({ onUploaded }) {
       setVertical(vertical);
       onUploaded?.(res);
     } catch (e) {
-      const msg = e?.response?.data?.detail || e.message || "Upload failed";
-      toast.error(typeof msg === "string" ? msg : "Upload failed");
+      toast.error(errorMessage(e, "Upload failed"));
     } finally {
       setBusy(false);
     }
@@ -95,6 +95,7 @@ export default function DocumentUploader({ onUploaded }) {
         <p className="text-[10px] uppercase tracking-[0.2em] text-tertiary font-mono mb-2.5">Title</p>
         <input
           data-testid="upload-title-input"
+          aria-label="Title"
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           placeholder="e.g., 2025 Tax Planning Guide"
@@ -129,7 +130,7 @@ export default function DocumentUploader({ onUploaded }) {
             background: isDragActive ? `${a}08` : "transparent",
           }}
         >
-          <input {...getInputProps()} data-testid="upload-file-input" />
+          <input {...getInputProps()} aria-label="Document file" data-testid="upload-file-input" />
           {file ? (
             <div className="flex items-center justify-center gap-3 text-primary">
               <FileText className="w-5 h-5" style={{ color: a }} />
@@ -155,6 +156,7 @@ export default function DocumentUploader({ onUploaded }) {
       ) : (
         <textarea
           data-testid="upload-text-area"
+          aria-label="Text to index"
           value={textContent}
           onChange={(e) => setTextContent(e.target.value)}
           placeholder="Paste raw text content here (notes, articles, research…)"

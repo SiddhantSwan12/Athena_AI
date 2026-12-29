@@ -1,14 +1,13 @@
+import asyncio
 from datetime import date
 from unittest.mock import MagicMock, patch
-
-import asyncio
 
 from services import generator
 
 
 def test_video_generation_prompt_makes_verified_verdicts_authoritative():
     response = MagicMock()
-    response.content = [MagicMock(text="The claim is contradicted.")]
+    response.content = [MagicMock(type="text", text="The claim is contradicted.")]
 
     with patch.object(
         generator._client.messages,

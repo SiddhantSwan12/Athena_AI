@@ -16,6 +16,7 @@ export default function SourceDrawer({ sources = [], webSources = [], messageVer
       <button
         onClick={() => setOpen((o) => !o)}
         data-testid="source-toggle"
+        aria-expanded={open}
         className="flex items-center gap-1.5 text-[11px] font-mono transition-colors"
         style={{ color: open ? accent : "#4B5563" }}
       >

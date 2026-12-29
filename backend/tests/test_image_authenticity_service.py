@@ -243,7 +243,7 @@ def test_selected_source_results_excludes_generic_search_results():
 def test_observation_fallback_provides_cautious_useful_judgment():
     response = MagicMock()
     response.content = [
-        MagicMock(
+        MagicMock(type="text", 
             text=json.dumps(
                 {
                     "label": "likely_authentic",

@@ -28,6 +28,8 @@ export default function VerticalSwitcher() {
     <div className="relative" ref={containerRef} data-testid="vertical-picker">
       <button
         onClick={() => setIsOpen(!isOpen)}
+        aria-expanded={isOpen}
+        aria-label={`Domain: ${vertical ? currentMeta.label : "Auto"}`}
         className="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-surface border border-border text-xs font-medium transition-all hover:bg-surface/80"
         style={{
           borderColor: vertical ? `${currentAccent}35` : "var(--border)",
@@ -35,7 +37,7 @@ export default function VerticalSwitcher() {
         }}
       >
         <CurrentIcon size={14} style={{ color: currentAccent }} />
-        <span className="text-secondary">{vertical ? currentMeta.label : "Auto"}</span>
+        <span className="text-secondary truncate max-w-[4.5rem] sm:max-w-none max-[359px]:hidden">{vertical ? currentMeta.label : "Auto"}</span>
         <ChevronDown className={`w-3.5 h-3.5 text-tertiary transition-transform duration-200 ${isOpen ? "rotate-180" : ""}`} />
       </button>
 
