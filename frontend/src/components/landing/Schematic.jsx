@@ -6,7 +6,7 @@ const STEPS = [
     label: "Upload",
     title: "Ingest",
     body: "PDF · TXT · MD chunked into ~900-char overlapping passages.",
-    sub: "RecursiveCharacterTextSplitter",
+    sub: "sentence-aware splitter",
     arrow: true,
   },
   {
